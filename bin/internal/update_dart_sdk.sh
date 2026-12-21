@@ -25,10 +25,7 @@ ENGINE_VERSION=$(< "$FLUTTER_ROOT/bin/cache/engine.stamp")
 ENGINE_REALM=$(< "$FLUTTER_ROOT/bin/cache/engine.realm")
 ENGINE_REALM="${ENGINE_REALM//[[:space:]]/}"
 
-ENGINE_OHOS_VERSION=$(cat "$FLUTTER_ROOT/bin/cache/engine.ohos.stamp")
-ENGINE_OHOS_REALM=$(cat "$FLUTTER_ROOT/bin/cache/engine.ohos.realm" | tr -d '[:space:]')
-
-if [ ! -f "$ENGINE_STAMP" ] || [ "$ENGINE_OHOS_VERSION" != "$(< "$ENGINE_STAMP")" ]; then
+if [ ! -f "$ENGINE_STAMP" ] || [ "$ENGINE_VERSION" != "$(< "$ENGINE_STAMP")" ]; then
   command -v curl > /dev/null 2>&1 || {
     >&2 echo
     >&2 echo 'Missing "curl" tool. Unable to download Dart SDK.'
@@ -124,7 +121,7 @@ if [ ! -f "$ENGINE_STAMP" ] || [ "$ENGINE_OHOS_VERSION" != "$(< "$ENGINE_STAMP")
       ;;
   esac
 
-  >&2 echo "Downloading $OS $ARCH Dart SDK from Flutter engine $ENGINE_OHOS_VERSION..."
+  >&2 echo "Downloading $OS $ARCH Dart SDK from Flutter engine $ENGINE_VERSION..."
 
   # Use the default find if possible.
   if [ -e /usr/bin/find ]; then
@@ -133,8 +130,8 @@ if [ ! -f "$ENGINE_STAMP" ] || [ "$ENGINE_OHOS_VERSION" != "$(< "$ENGINE_STAMP")
     FIND=find
   fi
 
-  DART_SDK_BASE_URL="${FLUTTER_OHOS_STORAGE_BASE_URL:-https://flutter-ohos.obs.cn-south-1.myhuaweicloud.com}${ENGINE_OHOS_REALM:+/$ENGINE_OHOS_REALM}"
-  DART_SDK_URL="$DART_SDK_BASE_URL/flutter_infra_release/flutter/$ENGINE_OHOS_VERSION/$DART_ZIP_NAME"
+  DART_SDK_BASE_URL="${FLUTTER_STORAGE_BASE_URL:-https://storage.googleapis.com}${ENGINE_REALM:+/$ENGINE_REALM}"
+  DART_SDK_URL="$DART_SDK_BASE_URL/flutter_infra_release/flutter/$ENGINE_VERSION/$DART_ZIP_NAME"
 
   echo 'dart-sdk-url:' $DART_SDK_URL
   # Create a temporary directory for extraction to ensure atomicity
@@ -214,7 +211,7 @@ if [ ! -f "$ENGINE_STAMP" ] || [ "$ENGINE_OHOS_VERSION" != "$(< "$ENGINE_STAMP")
   }
   rm -rf -- "$DART_SDK_PATH_TEMP"
 
-  echo "$ENGINE_OHOS_VERSION" > "$ENGINE_STAMP"
+  echo "$ENGINE_VERSION" > "$ENGINE_STAMP"
 
   # delete any temporary sdk path
   if [ -d "$DART_SDK_PATH_OLD" ]; then

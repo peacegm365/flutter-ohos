@@ -23,8 +23,6 @@ $engineStamp = "$cachePath\engine-dart-sdk.stamp"
 $engineVersion = (Get-Content "$flutterRoot\bin\cache\engine.stamp")
 $engineRealm = (Get-Content "$flutterRoot\bin\cache\engine.realm")
 
-$engineOhosVersion = (Get-Content "$flutterRoot\bin\cache\engine.ohos.stamp")
-$engineOhosRealm = (Get-Content "$flutterRoot\bin\cache\engine.ohos.realm")
 $oldDartSdkPrefix = "dart-sdk.old"
 
 # Make sure that PowerShell has expected version.
@@ -37,16 +35,16 @@ if ($psMajorVersionLocal -lt $psMajorVersionRequired) {
     exit 2
 }
 
-if ((Test-Path $engineStamp) -and ($engineOhosVersion -eq (Get-Content $engineStamp))) {
+if ((Test-Path $engineStamp) -and ($engineVersion -eq (Get-Content $engineStamp))) {
     return
 }
 
-$dartSdkBaseUrl = $Env:FLUTTER_OHOS_STORAGE_BASE_URL
+$dartSdkBaseUrl = $Env:FLUTTER_STORAGE_BASE_URL
 if (-not $dartSdkBaseUrl) {
-    $dartSdkBaseUrl = "https://flutter-ohos.obs.cn-south-1.myhuaweicloud.com"
+    $dartSdkBaseUrl = "https://storage.googleapis.com"
 }
-if ($engineOhosRealm) {
-    $dartSdkBaseUrl = "$dartSdkBaseUrl/$engineOhosRealm"
+if ($engineRealm) {
+    $dartSdkBaseUrl = "$dartSdkBaseUrl/$engineRealm"
 }
 if($Env:FLUTTER_OHOS_STORAGE_BASE_URL) {
     $dartSdkBaseUrl = $Env:FLUTTER_OHOS_STORAGE_BASE_URL
@@ -63,7 +61,7 @@ if ($env:FLUTTER_HOST_ARCH -eq "arm64") {
 } elseif ($env:FLUTTER_HOST_ARCH -eq "x64") {
     $dartZipName = $dartZipNameX64
 } elseif ($env:PROCESSOR_ARCHITECTURE -eq "ARM64") {
-    $dartSdkArm64Url = "$dartSdkBaseUrl/flutter_infra_release/flutter/$engineOhosVersion/$dartZipNameArm64"
+    $dartSdkArm64Url = "$dartSdkBaseUrl/flutter_infra_release/flutter/$engineVersion/$dartZipNameArm64"
     Try {
         Invoke-WebRequest -Uri $dartSdkArm64Url -UseBasicParsing -Method Head | Out-Null
         $dartZipName = $dartZipNameArm64
@@ -72,7 +70,7 @@ if ($env:FLUTTER_HOST_ARCH -eq "arm64") {
         Write-Host "The current channel's Dart SDK does not support Windows Arm64, falling back to Windows x64..."
     }
 }
-$dartSdkUrl = "$dartSdkBaseUrl/flutter_infra_release/flutter/$engineOhosVersion/$dartZipName"
+$dartSdkUrl = "$dartSdkBaseUrl/flutter_infra_release/flutter/$engineVersion/$dartZipName"
 Write-Host "dart-sdk-url: $dartSdkUrl"
 $dartSdkPathTemp = "$cachePath\dart-sdk.tmp"
 if (Test-Path $dartSdkPathTemp) {
@@ -158,7 +156,7 @@ try {
 } finally {
     Remove-Item $dartSdkPathTemp -Recurse -Force -ErrorAction SilentlyContinue
 }
-$engineOhosVersion | Out-File $engineStamp -Encoding ASCII
+$engineVersion | Out-File $engineStamp -Encoding ASCII
 
 # Try to delete all old SDKs and license files.
 Get-ChildItem -Path $cachePath | Where {$_.BaseName.StartsWith($oldDartSdkPrefix)} | Remove-Item -Recurse -ErrorAction SilentlyContinue

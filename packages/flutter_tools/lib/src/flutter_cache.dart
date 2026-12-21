@@ -36,6 +36,8 @@ class FlutterCache extends Cache {
     registerArtifact(AndroidGenSnapshotArtifacts(this, platform: platform));
     registerArtifact(AndroidInternalBuildArtifacts(this));
     registerArtifact(IOSEngineArtifacts(this, platform: platform));
+    registerArtifact(OHOSGenSnapshotArtifacts(this, platform: platform));
+    registerArtifact(OHOSInternalBuildArtifacts(this));
     registerArtifact(FlutterWebSdk(this));
     registerArtifact(FlutterEngineStamp(this, logger));
     registerArtifact(LegacyCanvasKitRemover(this));
@@ -395,6 +397,95 @@ class AndroidGenSnapshotArtifacts extends EngineCachedArtifact {
   @override
   List<String> getLicenseDirs() {
     return <String>[];
+  }
+}
+
+/// Build tools and runtime artifacts for OpenHarmony targets.
+class OHOSGenSnapshotArtifacts extends EngineCachedArtifact {
+  OHOSGenSnapshotArtifacts(Cache cache, {required Platform platform})
+    : _platform = platform,
+      super('ohos-sdk', cache, DevelopmentArtifact.ohosGenSnapshot);
+
+  final Platform _platform;
+
+  @override
+  String? get version => cache.getVersionFor('engine.ohos');
+
+  @override
+  String get storageBaseUrl => cache.ohosStorageBaseUrl;
+
+  @override
+  List<String> getPackageDirs() => const <String>[];
+
+  @override
+  List<String> getLicenseDirs() => const <String>[];
+
+  @override
+  List<List<String>> getBinaryDirs() => <List<String>>[
+    if (cache.includeAllPlatforms) ...<List<String>>[
+      ..._osxBinaryDirsForOhos,
+      ..._linuxBinaryDirsForOhos,
+      ..._windowsBinaryDirsForOhos,
+    ] else if (_platform.isWindows)
+      ..._windowsBinaryDirsForOhos
+    else if (_platform.isMacOS)
+      ..._osxBinaryDirsForOhos
+    else if (_platform.isLinux)
+      ..._linuxBinaryDirsForOhos,
+  ];
+}
+
+/// Native OpenHarmony engine and Flutter HAR assets.
+class OHOSInternalBuildArtifacts extends EngineCachedArtifact {
+  OHOSInternalBuildArtifacts(Cache cache)
+    : super('ohos-internal-build-artifacts', cache, DevelopmentArtifact.ohosInternalBuild);
+
+  @override
+  String? get version => cache.getVersionFor('engine.ohos.har');
+
+  @override
+  String get storageBaseUrl => cache.ohosStorageBaseUrl;
+
+  @override
+  List<String> getPackageDirs() => const <String>[];
+
+  @override
+  List<String> getLicenseDirs() => const <String>[];
+
+  @override
+  List<List<String>> getBinaryDirs() => _ohosBinaryDirs;
+
+  Uri _releaseAsset(String directory) => Uri.parse(
+    'https://github.com/AAswordman/flutter-ohos/releases/download/'
+    '${version!}/$directory-artifacts.zip',
+  );
+
+  @override
+  Future<bool> checkForArtifacts(String? engineVersion) async {
+    for (final List<String> binary in getBinaryDirs()) {
+      if (!await cache.doesRemoteExist(
+        'Checking OHOS engine ${binary[0]} is available...',
+        _releaseAsset(binary[0]),
+      )) {
+        return false;
+      }
+    }
+    return true;
+  }
+
+  @override
+  Future<void> updateInner(
+    ArtifactUpdater artifactUpdater,
+    FileSystem fileSystem,
+    OperatingSystemUtils operatingSystemUtils,
+  ) async {
+    for (final List<String> binary in getBinaryDirs()) {
+      await artifactUpdater.downloadZipArchive(
+        'Downloading OHOS engine ${binary[0]}...',
+        _releaseAsset(binary[0]),
+        fileSystem.directory(fileSystem.path.join(location.path, binary[0])),
+      );
+    }
   }
 }
 
@@ -898,6 +989,33 @@ const _windowsBinaryDirs = <List<String>>[
   <String>['android-arm64-release/windows-x64', 'android-arm64-release/windows-x64.zip'],
   <String>['android-x64-profile/windows-x64', 'android-x64-profile/windows-x64.zip'],
   <String>['android-x64-release/windows-x64', 'android-x64-release/windows-x64.zip'],
+];
+
+const _osxBinaryDirsForOhos = <List<String>>[
+  <String>['ohos-arm64-profile/darwin-x64', 'ohos-arm64-profile/darwin-x64.zip'],
+  <String>['ohos-arm64-release/darwin-x64', 'ohos-arm64-release/darwin-x64.zip'],
+  <String>['ohos-x64-profile/darwin-x64', 'ohos-x64-profile/darwin-x64.zip'],
+  <String>['ohos-x64-release/darwin-x64', 'ohos-x64-release/darwin-x64.zip'],
+];
+const _linuxBinaryDirsForOhos = <List<String>>[
+  <String>['ohos-arm64-profile/linux-x64', 'ohos-arm64-profile/linux-x64.zip'],
+  <String>['ohos-arm64-release/linux-x64', 'ohos-arm64-release/linux-x64.zip'],
+  <String>['ohos-x64-profile/linux-x64', 'ohos-x64-profile/linux-x64.zip'],
+  <String>['ohos-x64-release/linux-x64', 'ohos-x64-release/linux-x64.zip'],
+];
+const _windowsBinaryDirsForOhos = <List<String>>[
+  <String>['ohos-arm64-profile/windows-x64', 'ohos-arm64-profile/windows-x64.zip'],
+  <String>['ohos-arm64-release/windows-x64', 'ohos-arm64-release/windows-x64.zip'],
+  <String>['ohos-x64-profile/windows-x64', 'ohos-x64-profile/windows-x64.zip'],
+  <String>['ohos-x64-release/windows-x64', 'ohos-x64-release/windows-x64.zip'],
+];
+const _ohosBinaryDirs = <List<String>>[
+  <String>['ohos-arm64', 'ohos-arm64/artifacts.zip'],
+  <String>['ohos-arm64-profile', 'ohos-arm64-profile/artifacts.zip'],
+  <String>['ohos-arm64-release', 'ohos-arm64-release/artifacts.zip'],
+  <String>['ohos-x64', 'ohos-x64/artifacts.zip'],
+  <String>['ohos-x64-profile', 'ohos-x64-profile/artifacts.zip'],
+  <String>['ohos-x64-release', 'ohos-x64-release/artifacts.zip'],
 ];
 
 const _iosBinaryDirs = <List<String>>[

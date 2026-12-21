@@ -77,8 +77,14 @@ class DevelopmentArtifact {
     feature: flutterAndroidFeature,
   );
 
-  static const ohosGenSnapshot = DevelopmentArtifact._('ohos_gen_snapshot');
-  static const ohosInternalBuild = DevelopmentArtifact._('ohos_internal_build');
+  static const ohosGenSnapshot = DevelopmentArtifact._(
+    'ohos_gen_snapshot',
+    feature: flutterOhosFeature,
+  );
+  static const ohosInternalBuild = DevelopmentArtifact._(
+    'ohos_internal_build',
+    feature: flutterOhosFeature,
+  );
 
   /// Artifacts required for iOS development.
   static const iOS = DevelopmentArtifact._('ios', feature: flutterIOSFeature);
@@ -249,7 +255,13 @@ class Cache {
       tempStorage: getDownloadDir(),
       platform: _platform,
       httpClient: HttpClient(),
-      allowedBaseUrls: <String>[storageBaseUrl, realmlessStorageBaseUrl, cipdBaseUrl],
+      allowedBaseUrls: <String>[
+        storageBaseUrl,
+        realmlessStorageBaseUrl,
+        ohosStorageBaseUrl,
+        cipdBaseUrl,
+        'https://github.com/AAswordman/flutter-ohos/releases/download/',
+      ],
       stdio: _stdio,
     );
   }
@@ -567,6 +579,20 @@ class Cache {
 
   String get realmlessStorageBaseUrl {
     return storageRealm.isEmpty ? storageBaseUrl : storageBaseUrl.replaceAll('/$storageRealm', '');
+  }
+
+  /// Storage for prebuilt OpenHarmony engine and Dart artifacts.
+  String get ohosStorageBaseUrl {
+    final String? overrideUrl = _platform.environment['FLUTTER_OHOS_STORAGE_BASE_URL'];
+    if (overrideUrl == null) {
+      return 'https://flutter-ohos.obs.cn-south-1.myhuaweicloud.com';
+    }
+    try {
+      Uri.parse(overrideUrl);
+    } on FormatException catch (error) {
+      throwToolExit('"FLUTTER_OHOS_STORAGE_BASE_URL" contains an invalid URL:\n$error');
+    }
+    return overrideUrl;
   }
 
   /// The base for URLs that store Flutter engine artifacts in CIPD.
