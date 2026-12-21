@@ -16,6 +16,7 @@
 #include "flutter/display_list/dl_paint.h"
 #include "flutter/testing/testing.h"
 #include "impeller/playground/widgets.h"
+#include "impeller/renderer/testing/mocks.h"
 
 using namespace flutter;
 ////////////////////////////////////////////////////////////////////////////////
@@ -52,6 +53,66 @@ void CanRenderLinearGradient(AiksTest* aiks_test, DlTileMode tile_mode) {
 
 }  // namespace
 
+/// Runs tests with `SupportsSSBO()` forced to false. All other capabilities are
+/// forwarded to the real device.
+class AiksTestNoSSBO : public AiksTest {
+ protected:
+  void SetUp() override {
+    AiksTest::SetUp();
+    if (::testing::Test::IsSkipped()) {
+      return;
+    }
+    old_capabilities_ = GetContext()->GetCapabilities();
+    auto capabilities =
+        std::make_shared<::testing::NiceMock<MockCapabilities>>();
+    EXPECT_CALL(*capabilities, SupportsSSBO())
+        .Times(::testing::AtLeast(1))
+        .WillRepeatedly(::testing::Return(false));
+    FLT_FORWARD(capabilities, old_capabilities_, GetDefaultColorFormat);
+    FLT_FORWARD(capabilities, old_capabilities_, GetDefaultStencilFormat);
+    FLT_FORWARD(capabilities, old_capabilities_, GetDefaultDepthStencilFormat);
+    FLT_FORWARD(capabilities, old_capabilities_, GetDefaultGlyphAtlasFormat);
+    FLT_FORWARD(capabilities, old_capabilities_, SupportsOffscreenMSAA);
+    FLT_FORWARD(capabilities, old_capabilities_, SupportsImplicitResolvingMSAA);
+    FLT_FORWARD(capabilities, old_capabilities_, SupportsReadFromResolve);
+    FLT_FORWARD(capabilities, old_capabilities_, SupportsCompute);
+    FLT_FORWARD(capabilities, old_capabilities_, SupportsTextureToTextureBlits);
+    FLT_FORWARD(capabilities, old_capabilities_, SupportsTriangleFan);
+    FLT_FORWARD(capabilities, old_capabilities_,
+                SupportsDecalSamplerAddressMode);
+    FLT_FORWARD(capabilities, old_capabilities_, SupportsPrimitiveRestart);
+    FLT_FORWARD(capabilities, old_capabilities_, Supports32BitPrimitiveIndices);
+    FLT_FORWARD(capabilities, old_capabilities_, NeedsPartitionedHostBuffer);
+    FLT_FORWARD(capabilities, old_capabilities_, GetMinimumUniformAlignment);
+    FLT_FORWARD(capabilities, old_capabilities_,
+                GetMaximumRenderPassAttachmentSize);
+    FLT_FORWARD(capabilities, old_capabilities_, GetMaxSamplerAnisotropy);
+    EXPECT_TRUE(SetCapabilities(capabilities).ok());
+  }
+
+  void TearDown() override {
+    if (old_capabilities_) {
+      std::ignore = SetCapabilities(
+          std::const_pointer_cast<Capabilities>(old_capabilities_));
+    }
+    AiksTest::TearDown();
+  }
+
+ private:
+  std::shared_ptr<const Capabilities> old_capabilities_;
+};
+
+INSTANTIATE_TEST_SUITE_P(
+    Play,
+    AiksTestNoSSBO,
+    // Only run on MetalSDF: Metal is the only backend that implements
+    // `SetCapabilities`, and these tests are specifically to test UberSDF
+    // rendering without SSBO.
+    ::testing::Values(PlaygroundBackend::kMetalSDF),
+    [](const ::testing::TestParamInfo<AiksTestNoSSBO::ParamType>& info) {
+      return PlaygroundBackendToString(info.param);
+    });
+
 TEST_P(AiksTest, CanRenderLinearGradientClamp) {
   CanRenderLinearGradient(this, DlTileMode::kClamp);
 }
@@ -63,6 +124,12 @@ TEST_P(AiksTest, CanRenderLinearGradientMirror) {
 }
 TEST_P(AiksTest, CanRenderLinearGradientDecal) {
   CanRenderLinearGradient(this, DlTileMode::kDecal);
+}
+
+// Test non-SSBO for a two-stop gradient resulting in a two texel gradient
+// texture.
+TEST_P(AiksTestNoSSBO, CanRenderLinearGradientClamp) {
+  CanRenderLinearGradient(this, DlTileMode::kClamp);
 }
 
 TEST_P(AiksTest, CanRenderLinearGradientDecalWithColorFilter) {
@@ -84,6 +151,26 @@ TEST_P(AiksTest, CanRenderLinearGradientDecalWithColorFilter) {
   // decal gradient.
   paint.setColorFilter(DlColorFilter::MakeBlend(DlColor::kGreen().withAlpha(64),
                                                 DlBlendMode::kSrcOver));
+  paint.setColor(DlColor::kWhite());
+  builder.DrawRect(DlRect::MakeXYWH(0, 0, 600, 600), paint);
+  ASSERT_TRUE(OpenPlaygroundHere(builder.Build()));
+}
+
+TEST_P(AiksTest, CanRenderLinearGradientWithImageFilter) {
+  DisplayListBuilder builder;
+  Point scale = GetContentScale();
+  builder.Scale(scale.x, scale.y);
+  DlPaint paint;
+  builder.Translate(100.0f, 0);
+
+  std::vector<DlColor> colors = {
+      DlColor(Color{0.9568, 0.2627, 0.2118, 1.0}.ToARGB()),
+      DlColor(Color{0.1294, 0.5882, 0.9529, 0.0}.ToARGB())};
+  std::vector<Scalar> stops = {0.0, 1.0};
+
+  paint.setColorSource(DlColorSource::MakeLinear(
+      {0, 0}, {200, 200}, 2, colors.data(), stops.data(), DlTileMode::kClamp));
+  paint.setImageFilter(DlImageFilter::MakeBlur(20.0, 20.0, DlTileMode::kDecal));
   paint.setColor(DlColor::kWhite());
   builder.DrawRect(DlRect::MakeXYWH(0, 0, 600, 600), paint);
   ASSERT_TRUE(OpenPlaygroundHere(builder.Build()));
@@ -204,6 +291,12 @@ TEST_P(AiksTest, CanRenderLinearGradientWithOverlappingStopsClamp) {
   CanRenderLinearGradientWithOverlappingStops(this, DlTileMode::kClamp);
 }
 
+// Test non-SSBO for overlapping stops, which results in a maximum size gradient
+// texture.
+TEST_P(AiksTestNoSSBO, CanRenderLinearGradientWithOverlappingStopsClamp) {
+  CanRenderLinearGradientWithOverlappingStops(this, DlTileMode::kClamp);
+}
+
 namespace {
 void CanRenderGradientWithIncompleteStops(AiksTest* aiks_test,
                                           DlColorSourceType type) {
@@ -313,6 +406,18 @@ TEST_P(AiksTest, CanRenderRadialGradientWithIncompleteStops) {
   CanRenderGradientWithIncompleteStops(this,
                                        DlColorSourceType::kRadialGradient);
 }
+
+// Test non-SSBO for UberSDF-supported gradients (linear and radial). Each of
+// these tests covers all four tile modes in one image.
+TEST_P(AiksTestNoSSBO, CanRenderLinearGradientWithIncompleteStops) {
+  CanRenderGradientWithIncompleteStops(this,
+                                       DlColorSourceType::kLinearGradient);
+}
+TEST_P(AiksTestNoSSBO, CanRenderRadialGradientWithIncompleteStops) {
+  CanRenderGradientWithIncompleteStops(this,
+                                       DlColorSourceType::kRadialGradient);
+}
+
 TEST_P(AiksTest, CanRenderConicalGradientWithIncompleteStops) {
   CanRenderGradientWithIncompleteStops(this,
                                        DlColorSourceType::kConicalGradient);
@@ -410,8 +515,8 @@ TEST_P(AiksTest, CanRenderLinearGradientManyColorsUnevenStops) {
 
     static int selected_tile_mode = 0;
     static Matrix matrix;
-    if (AiksTest::ImGuiBegin("Controls", nullptr,
-                             ImGuiWindowFlags_AlwaysAutoResize)) {
+    if (IsPlaygroundEnabled()) {
+      ImGui::Begin("Controls", nullptr, ImGuiWindowFlags_AlwaysAutoResize);
       ImGui::Combo("Tile mode", &selected_tile_mode, tile_mode_names,
                    sizeof(tile_mode_names) / sizeof(char*));
       std::string label = "##1";
@@ -481,8 +586,8 @@ TEST_P(AiksTest, CanRenderRadialGradient) {
 
     static int selected_tile_mode = 0;
     static Matrix matrix;
-    if (AiksTest::ImGuiBegin("Controls", nullptr,
-                             ImGuiWindowFlags_AlwaysAutoResize)) {
+    if (IsPlaygroundEnabled()) {
+      ImGui::Begin("Controls", nullptr, ImGuiWindowFlags_AlwaysAutoResize);
       ImGui::Combo("Tile mode", &selected_tile_mode, tile_mode_names,
                    sizeof(tile_mode_names) / sizeof(char*));
       std::string label = "##1";
@@ -526,8 +631,8 @@ TEST_P(AiksTest, CanRenderRadialGradientManyColors) {
         0, 0, 1, 0,  //
         0, 0, 0, 1   //
     };
-    if (AiksTest::ImGuiBegin("Controls", nullptr,
-                             ImGuiWindowFlags_AlwaysAutoResize)) {
+    if (IsPlaygroundEnabled()) {
+      ImGui::Begin("Controls", nullptr, ImGuiWindowFlags_AlwaysAutoResize);
       ImGui::Combo("Tile mode", &selected_tile_mode, tile_mode_names,
                    sizeof(tile_mode_names) / sizeof(char*));
       std::string label = "##1";
@@ -742,8 +847,8 @@ TEST_P(AiksTest, GradientStrokesRenderCorrectly) {
     static int selected_tile_mode = 0;
     static float alpha = 1;
 
-    if (AiksTest::ImGuiBegin("Controls", nullptr,
-                             ImGuiWindowFlags_AlwaysAutoResize)) {
+    if (IsPlaygroundEnabled()) {
+      ImGui::Begin("Controls", nullptr, ImGuiWindowFlags_AlwaysAutoResize);
       ImGui::SliderFloat("Scale", &scale, 0, 6);
       ImGui::Checkbox("Circle clip", &add_circle_clip);
       ImGui::SliderFloat("Alpha", &alpha, 0, 1);

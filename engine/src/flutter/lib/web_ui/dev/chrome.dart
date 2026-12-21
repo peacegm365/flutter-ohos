@@ -19,6 +19,16 @@ import 'common.dart';
 import 'environment.dart';
 import 'package_lock.dart';
 
+/// Flags passed to Chrome to disable GCM (Google Cloud Messaging) and MCS
+/// (Mobile Connection Server) background network registration calls and
+/// prevent deprecation error logs.
+const kGcmDisabledFlags = <String>[
+  '--disable-features=GCM',
+  '--gcm-checkin-url=http://127.0.0.1',
+  '--gcm-registration-url=http://127.0.0.1',
+  '--gcm-mcs-endpoint=127.0.0.1:0',
+];
+
 /// Provides an environment for desktop Chrome.
 class ChromeEnvironment implements BrowserEnvironment {
   ChromeEnvironment({required bool useDwarf, required List<String> flags})
@@ -104,12 +114,19 @@ class Chrome extends Browser {
             // DWARF debugging requires a Chrome extension.
             '--disable-extensions',
           '--disable-popup-blocking',
+          '--disable-background-networking',
+          '--disable-sync',
+          '--disable-client-side-phishing-detection',
+          '--disable-notifications',
+          ...kGcmDisabledFlags,
           // Indicates that the browser is in "browse without sign-in" (Guest session) mode.
           '--bwsi',
           '--no-first-run',
           '--no-default-browser-check',
           '--disable-default-apps',
           '--disable-translate',
+          '--password-store=basic',
+          '--use-mock-keychain',
           '--remote-debugging-port=$kDevtoolsPort',
 
           // SwiftShader support on ARM macs is disabled until they upgrade to a newer
@@ -178,6 +195,11 @@ class Chrome extends Browser {
       final Process addExtension = await Process.start(installation.executable, <String>[
         '--user-data-dir=${baselineUserDirectory.path}',
         'https://goo.gle/wasm-debugging-extension',
+        '--disable-background-networking',
+        '--disable-sync',
+        '--disable-client-side-phishing-detection',
+        '--disable-notifications',
+        ...kGcmDisabledFlags,
         '--bwsi',
         '--no-first-run',
         '--no-default-browser-check',
@@ -287,20 +309,31 @@ class Chrome extends Browser {
 ///     Inconsistency detected by ld.so: ../elf/dl-tls.c: 493: _dl_allocate_tls_init: Assertion `listp->slotinfo[cnt].gen <= GL(dl_tls_generation)' failed!
 const String _kGlibcError = 'Inconsistency detected by ld.so';
 
-Future<Process> _spawnChromiumProcess(
-  String executable,
-  List<String> args, {
-  String? workingDirectory,
-}) async {
+/// Filters out non-fatal D-Bus connection error messages emitted by Chromium.
+///
+/// Headless Linux Chrome attempts to query Linux D-Bus desktop services (such as
+/// system theme, desktop notifications, and keyrings) when `DBUS_SESSION_BUS_ADDRESS`
+/// is missing or disabled. Chromium logs non-fatal fallback notices to stderr via
+/// `LOG(ERROR)` in `dbus/bus.cc` (see
+/// https://chromium.googlesource.com/chromium/src/+/refs/heads/main/dbus/bus.cc#405)
+/// and `dbus/object_proxy.cc`.
+///
+/// We filter out these benign D-Bus lines to prevent stderr log noise in CI,
+/// following the industry standard pattern used by open source projects to filter
+/// E2E test logs (e.g. https://github.com/kitelev/exocortex/blob/4290cdade669034e5f71c892fb3e1908c5a2fe12/packages/obsidian-plugin/docker-entrypoint-e2e.sh#L48-L49).
+bool _isDbusError(String line) {
+  return line.contains('ERROR:dbus/bus.cc') ||
+      line.contains('ERROR:dbus/object_proxy.cc') ||
+      line.contains('Failed to connect to the bus') ||
+      line.contains('org.freedesktop.DBus');
+}
+
+Future<Process> _spawnChromiumProcess(String executable, List<String> args) async {
   // Keep attempting to launch the browser until one of:
   // - Chrome launched successfully, in which case we just return from the loop.
   // - The tool detected an unretriable Chrome error, in which case we throw ToolExit.
   while (true) {
-    final Process process = await Process.start(
-      executable,
-      args,
-      workingDirectory: workingDirectory,
-    );
+    final Process process = await Process.start(executable, args);
 
     process.stdout.transform(utf8.decoder).transform(const LineSplitter()).listen((String line) {
       print('[CHROME STDOUT]: $line');
@@ -312,6 +345,7 @@ Future<Process> _spawnChromiumProcess(
     await process.stderr
         .transform(utf8.decoder)
         .transform(const LineSplitter())
+        .where((String line) => !_isDbusError(line))
         .map((String line) {
           print('[CHROME STDERR]:$line');
           if (line.contains(_kGlibcError)) {
@@ -387,8 +421,12 @@ Future<void> setupChromiumTab(Uri url, Completer<String> exceptionCompleter) asy
   final chromeConnection = wip.ChromeConnection('localhost', kDevtoolsPort);
   final wip.ChromeTab? chromeTab = await chromeConnection.getTab(
     (wip.ChromeTab chromeTab) => chromeTab.url == url.toString(),
+    retryFor: const Duration(seconds: 5),
   );
-  final wip.WipConnection wipConnection = await chromeTab!.connect();
+  if (chromeTab == null) {
+    throw Exception('Chrome failed to open a tab for $url');
+  }
+  final wip.WipConnection wipConnection = await chromeTab.connect();
 
   await wipConnection.runtime.enable();
 

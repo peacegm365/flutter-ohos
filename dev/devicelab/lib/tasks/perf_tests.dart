@@ -13,6 +13,7 @@ import 'package:meta/meta.dart';
 import 'package:path/path.dart' as path;
 import 'package:xml/xml.dart';
 
+import '../framework/android_manifest_utils.dart';
 import '../framework/devices.dart';
 import '../framework/framework.dart';
 import '../framework/host_agent.dart';
@@ -116,7 +117,7 @@ TaskFunction createAndroidHCPPScrollPerfTest() {
     testDriver: 'test_driver/scroll_perf_hcpp_test.dart',
     needsFullTimeline: false,
     enableImpeller: true,
-    enableSurfaceControl: true,
+    enableHcpp: true,
     enableMergedPlatformThread: true,
   ).run;
 }
@@ -272,19 +273,23 @@ TaskFunction createFlutterGalleryStartupTest({
   String target = 'lib/main.dart',
   Map<String, String>? runEnvironment,
   bool enableLazyShaderMode = false,
-  bool enableHCPP = false,
+  bool enableHcpp = false,
 }) {
   return StartupTest(
     '${flutterDirectory.path}/dev/integration_tests/flutter_gallery',
     target: target,
     runEnvironment: runEnvironment,
     enableLazyShaderMode: enableLazyShaderMode,
-    enableHCPP: enableHCPP,
+    enableHcpp: enableHcpp,
   ).run;
 }
 
-TaskFunction createComplexLayoutStartupTest() {
-  return StartupTest('${flutterDirectory.path}/dev/benchmarks/complex_layout').run;
+TaskFunction createComplexLayoutStartupTest({bool? enableImpeller, bool forceOpenGLES = false}) {
+  return StartupTest(
+    '${flutterDirectory.path}/dev/benchmarks/complex_layout',
+    enableImpeller: enableImpeller,
+    forceOpenGLES: forceOpenGLES,
+  ).run;
 }
 
 TaskFunction createFlutterGalleryCompileTest() {
@@ -328,8 +333,12 @@ TaskFunction createFlutterViewStartupTest() {
   return StartupTest('${flutterDirectory.path}/examples/flutter_view', reportMetrics: false).run;
 }
 
-TaskFunction createPlatformViewStartupTest() {
-  return StartupTest('${flutterDirectory.path}/examples/platform_view', reportMetrics: false).run;
+TaskFunction createPlatformViewStartupTest({bool? enableImpeller}) {
+  return StartupTest(
+    '${flutterDirectory.path}/examples/platform_view',
+    reportMetrics: false,
+    enableImpeller: enableImpeller,
+  ).run;
 }
 
 TaskFunction createBasicMaterialCompileTest() {
@@ -364,6 +373,21 @@ TaskFunction createTextfieldPerfE2ETest() {
   return PerfTest.e2e(
     '${flutterDirectory.path}/dev/benchmarks/macrobenchmarks',
     'test/textfield_perf_e2e.dart',
+  ).run;
+}
+
+/// Creates a task that runs the text shadow performance benchmark.
+TaskFunction createTextShadowPerfTest({
+  bool? enableImpeller,
+  List<String> createPlatforms = const <String>[],
+}) {
+  return PerfTest(
+    '${flutterDirectory.path}/dev/benchmarks/macrobenchmarks',
+    'test_driver/run_app.dart',
+    'text_shadow_perf',
+    testDriver: 'test_driver/text_shadow_perf_test.dart',
+    enableImpeller: enableImpeller,
+    createPlatforms: createPlatforms,
   ).run;
 }
 
@@ -506,13 +530,10 @@ TaskFunction createsScrollSmoothnessPerfTest() {
           deviceId,
         ],
       );
-      final data =
-          json.decode(
-                file(
-                  '${testOutputDirectory(testDirectory)}/scroll_smoothness_test.json',
-                ).readAsStringSync(),
-              )
-              as Map<String, dynamic>;
+      final data = json.decode(
+        file('${testOutputDirectory(testDirectory)}/scroll_smoothness_test.json')
+            .readAsStringSync(),
+      ) as Map<String, dynamic>;
 
       final result = <String, dynamic>{};
       void addResult(dynamic data, String suffix) {
@@ -584,24 +605,29 @@ TaskFunction createOpacityPeepholeColOfAlphaSaveLayerRowsPerfE2ETest() {
   ).run;
 }
 
-TaskFunction createGradientDynamicPerfE2ETest() {
+TaskFunction createGradientDynamicPerfE2ETest({List<String> createPlatforms = const <String>[]}) {
   return PerfTest.e2e(
     '${flutterDirectory.path}/dev/benchmarks/macrobenchmarks',
     'test/gradient_dynamic_perf_e2e.dart',
+    createPlatforms: createPlatforms,
   ).run;
 }
 
-TaskFunction createGradientConsistentPerfE2ETest() {
+TaskFunction createGradientConsistentPerfE2ETest({
+  List<String> createPlatforms = const <String>[],
+}) {
   return PerfTest.e2e(
     '${flutterDirectory.path}/dev/benchmarks/macrobenchmarks',
     'test/gradient_consistent_perf_e2e.dart',
+    createPlatforms: createPlatforms,
   ).run;
 }
 
-TaskFunction createGradientStaticPerfE2ETest() {
+TaskFunction createGradientStaticPerfE2ETest({List<String> createPlatforms = const <String>[]}) {
   return PerfTest.e2e(
     '${flutterDirectory.path}/dev/benchmarks/macrobenchmarks',
     'test/gradient_static_perf_e2e.dart',
+    createPlatforms: createPlatforms,
   ).run;
 }
 
@@ -820,58 +846,16 @@ Future<void> _resetPlist(String testDirectory) async {
   await exec('git', <String>['checkout', file.path]);
 }
 
-void _addMetadataToManifest(String testDirectory, List<(String, String)> keyPairs) {
-  final String manifestPath = path.join(
-    testDirectory,
-    'android',
-    'app',
-    'src',
-    'main',
-    'AndroidManifest.xml',
-  );
-  final file = File(manifestPath);
-
-  if (!file.existsSync()) {
-    throw Exception('AndroidManifest.xml not found at $manifestPath');
-  }
-
-  final String xmlStr = file.readAsStringSync();
-  final xmlDoc = XmlDocument.parse(xmlStr);
-  final XmlElement applicationNode = xmlDoc.findAllElements('application').first;
-
-  // Check if the meta-data node already exists.
-  for (final (String key, String value) in keyPairs) {
-    final Iterable<XmlElement> existingMetaData = applicationNode
-        .findAllElements('meta-data')
-        .where((XmlElement node) => node.getAttribute('android:name') == key);
-
-    if (existingMetaData.isNotEmpty) {
-      final XmlElement existingEntry = existingMetaData.first;
-      existingEntry.setAttribute('android:value', value);
-    } else {
-      final metaData = XmlElement(XmlName('meta-data'), <XmlAttribute>[
-        XmlAttribute(XmlName('android:name'), key),
-        XmlAttribute(XmlName('android:value'), value),
-      ]);
-      applicationNode.children.add(metaData);
-    }
-  }
-
-  file.writeAsStringSync(xmlDoc.toXmlString(pretty: true, indent: '    '));
-}
-
-void _addSurfaceControlSupportToManifest(String testDirectory) {
-  final keyPairs = <(String, String)>[
-    ('io.flutter.embedding.android.EnableSurfaceControl', 'true'),
-  ];
-  _addMetadataToManifest(testDirectory, keyPairs);
+void _addHcppSupportToManifest(String testDirectory) {
+  final keyPairs = <(String, String)>[('io.flutter.embedding.android.EnableHcpp', 'true')];
+  addMetadataToManifest(testDirectory, keyPairs);
 }
 
 void _addMergedPlatformThreadSupportToManifest(String testDirectory) {
   final keyPairs = <(String, String)>[
     ('io.flutter.embedding.android.EnableMergedPlatformUIThread', 'true'),
   ];
-  _addMetadataToManifest(testDirectory, keyPairs);
+  addMetadataToManifest(testDirectory, keyPairs);
 }
 
 /// Opens the file at testDirectory + 'android/app/src/main/AndroidManifest.xml'
@@ -882,7 +866,7 @@ void _addVulkanGPUTracingToManifest(String testDirectory) {
   final keyPairs = <(String, String)>[
     ('io.flutter.embedding.android.EnableVulkanGPUTracing', 'true'),
   ];
-  _addMetadataToManifest(testDirectory, keyPairs);
+  addMetadataToManifest(testDirectory, keyPairs);
 }
 
 /// Opens the file at testDirectory + 'android/app/src/main/AndroidManifest.xml'
@@ -893,7 +877,7 @@ void _addLazyShaderMode(String testDirectory) {
   final keyPairs = <(String, String)>[
     ('io.flutter.embedding.android.ImpellerLazyShaderInitialization', 'true'),
   ];
-  _addMetadataToManifest(testDirectory, keyPairs);
+  addMetadataToManifest(testDirectory, keyPairs);
 }
 
 /// Opens the file at testDirectory + 'android/app/src/main/AndroidManifest.xml'
@@ -909,7 +893,7 @@ void _addOpenGLESToManifest(String testDirectory) {
     ('io.flutter.embedding.android.ImpellerBackend', 'opengles'),
     ('io.flutter.embedding.android.EnableOpenGLGPUTracing', 'true'),
   ];
-  _addMetadataToManifest(testDirectory, keyPairs);
+  addMetadataToManifest(testDirectory, keyPairs);
 }
 
 Future<void> _resetManifest(String testDirectory) async {
@@ -938,13 +922,17 @@ class StartupTest {
     this.target = 'lib/main.dart',
     this.runEnvironment,
     this.enableLazyShaderMode = false,
-    this.enableHCPP = false,
+    this.enableHcpp = false,
+    this.enableImpeller,
+    this.forceOpenGLES = false,
   });
 
   final String testDirectory;
   final bool reportMetrics;
   final bool enableLazyShaderMode;
-  final bool enableHCPP;
+  final bool enableHcpp;
+  final bool? enableImpeller;
+  final bool forceOpenGLES;
   final String target;
   final Map<String, String>? runEnvironment;
 
@@ -958,8 +946,11 @@ class StartupTest {
       if (enableLazyShaderMode) {
         _addLazyShaderMode(testDirectory);
       }
-      if (enableHCPP) {
-        _addSurfaceControlSupportToManifest(testDirectory);
+      if (enableHcpp) {
+        _addHcppSupportToManifest(testDirectory);
+      }
+      if ((enableImpeller ?? true) && forceOpenGLES) {
+        _addOpenGLESToManifest(testDirectory);
       }
 
       try {
@@ -1064,19 +1055,17 @@ class StartupTest {
               '-d',
               device.deviceId,
               if (applicationBinaryPath != null) '--use-application-binary=$applicationBinaryPath',
+              if (enableImpeller != null && enableImpeller!) '--enable-impeller',
+              if (enableImpeller != null && !enableImpeller!) '--no-enable-impeller',
             ],
             environment: runEnvironment,
             canFail: true,
           );
           timer.cancel();
           if (result == 0) {
-            final data =
-                json.decode(
-                      file(
-                        '${testOutputDirectory(testDirectory)}/start_up_info.json',
-                      ).readAsStringSync(),
-                    )
-                    as Map<String, dynamic>;
+            final data = json.decode(
+              file('${testOutputDirectory(testDirectory)}/start_up_info.json').readAsStringSync(),
+            ) as Map<String, dynamic>;
             results.add(data);
           } else {
             currentFailures += 1;
@@ -1248,7 +1237,7 @@ class PerfTest {
     this.needsFullTimeline = true,
     this.benchmarkScoreKeys,
     this.dartDefine = '',
-    String? resultFilename,
+    this._resultFilename,
     this.device,
     this.flutterDriveCallback,
     this.timeoutSeconds,
@@ -1256,10 +1245,10 @@ class PerfTest {
     this.forceOpenGLES,
     this.disablePartialRepaint = false,
     this.enableMergedPlatformThread = false,
-    this.enableSurfaceControl = false,
+    this.enableHcpp = false,
     this.enableLazyShaderMode = false,
     this.createPlatforms = const <String>[],
-  }) : _resultFilename = resultFilename;
+  });
 
   const PerfTest.e2e(
     this.testDirectory,
@@ -1271,7 +1260,7 @@ class PerfTest {
     this.needsFullTimeline = false,
     this.benchmarkScoreKeys = _kCommonScoreKeys,
     this.dartDefine = '',
-    String resultFilename = 'e2e_perf_summary',
+    String this._resultFilename = 'e2e_perf_summary',
     this.device,
     this.flutterDriveCallback,
     this.timeoutSeconds,
@@ -1279,12 +1268,11 @@ class PerfTest {
     this.forceOpenGLES,
     this.disablePartialRepaint = false,
     this.enableMergedPlatformThread = false,
-    this.enableSurfaceControl = false,
+    this.enableHcpp = false,
     this.enableLazyShaderMode = false,
     this.createPlatforms = const <String>[],
   }) : saveTraceFile = false,
-       timelineFileName = null,
-       _resultFilename = resultFilename;
+       timelineFileName = null;
 
   /// The directory where the app under test is defined.
   final String testDirectory;
@@ -1337,8 +1325,8 @@ class PerfTest {
   /// Whether the UI thread should be the platform thread.
   final bool enableMergedPlatformThread;
 
-  /// Whether to enable SurfaceControl swapchain.
-  final bool enableSurfaceControl;
+  /// Whether to enable SurfaceControl swapchain and the HCPP platform view backend.
+  final bool enableHcpp;
 
   /// Whether to defer construction of all PSO objects in the Impeller backend.
   final bool enableLazyShaderMode;
@@ -1438,8 +1426,8 @@ class PerfTest {
           if (enableMergedPlatformThread) {
             _addMergedPlatformThreadSupportToManifest(testDirectory);
           }
-          if (enableSurfaceControl) {
-            _addSurfaceControlSupportToManifest(testDirectory);
+          if (enableHcpp) {
+            _addHcppSupportToManifest(testDirectory);
           }
           if (enableLazyShaderMode) {
             _addLazyShaderMode(testDirectory);
@@ -1492,13 +1480,9 @@ class PerfTest {
         await selectedDevice.toggleFixedPerformanceMode(false);
       }
 
-      final data =
-          json.decode(
-                file(
-                  '${testOutputDirectory(testDirectory)}/$resultFilename.json',
-                ).readAsStringSync(),
-              )
-              as Map<String, dynamic>;
+      final data = json.decode(
+        file('${testOutputDirectory(testDirectory)}/$resultFilename.json').readAsStringSync(),
+      ) as Map<String, dynamic>;
 
       if (data['frame_count'] as int < 5) {
         return TaskResult.failure(
@@ -1669,7 +1653,7 @@ class WebCompileTest {
     });
   }
 
-  /// Obtains the size and gzipped size of both [dartBundleFile] and [buildDir].
+  /// Obtains the size and gzipped size of the given [files] and [directories].
   static Future<Map<String, int>> getSize({
     /// Mapping of metric key name to file system path for directories to measure
     Map<String, String> directories = const <String, String>{},
@@ -1691,9 +1675,8 @@ class WebCompileTest {
         await Process.run('gzip', <String>['--keep', kGzipCompressionLevel, filePath]);
         // gzip does not provide a CLI option to specify an output file, so
         // instead just move the output file to the temp dir
-        final File compressedFile = File(
-          '$filePath.gz',
-        ).renameSync(path.join(tempDir.absolute.path, '$key.gz'));
+        final File compressedFile = File('$filePath.gz')
+            .renameSync(path.join(tempDir.absolute.path, '$key.gz'));
         sizeMetrics['${metric}_${key}_compressed_bytes'] = compressedFile.lengthSync();
       }
 

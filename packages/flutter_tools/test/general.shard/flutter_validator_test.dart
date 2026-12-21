@@ -7,11 +7,10 @@ import 'package:file/memory.dart';
 import 'package:flutter_tools/src/artifacts.dart';
 import 'package:flutter_tools/src/base/os.dart';
 import 'package:flutter_tools/src/base/platform.dart';
-import 'package:flutter_tools/src/base/user_messages.dart';
 import 'package:flutter_tools/src/doctor.dart';
-import 'package:flutter_tools/src/doctor_validator.dart';
 import 'package:flutter_tools/src/features.dart';
 import 'package:flutter_tools/src/version.dart';
+import 'package:flutter_tools_core/flutter_tools_core.dart';
 import 'package:test/fake.dart';
 
 import '../src/common.dart';
@@ -30,6 +29,12 @@ Matcher _matchDoctorValidation({
       .having((ValidationResult result) => result.messages, 'messages', messages);
 }
 
+Matcher _first(Object matcher) => const TypeMatcher<Iterable<Object?>>().having(
+  (Iterable<Object?> element) => element.first,
+  'first',
+  matcher,
+);
+
 void main() {
   testWithoutContext('FlutterValidator shows an error message if gen_snapshot is '
       'downloaded and exits with code 1', () async {
@@ -40,7 +45,6 @@ void main() {
       platform: FakePlatform(localeName: 'en_US.UTF-8', environment: <String, String>{}),
       flutterVersion: () => flutterVersion,
       devToolsVersion: () => '2.8.0',
-      userMessages: UserMessages(),
       artifacts: artifacts,
       fileSystem: fileSystem,
       flutterRoot: () => '/sdk/flutter',
@@ -82,7 +86,6 @@ void main() {
       ),
       flutterVersion: () => flutterVersion,
       devToolsVersion: () => '2.8.0',
-      userMessages: UserMessages(),
       artifacts: artifacts,
       fileSystem: fileSystem,
       flutterRoot: () => 'sdk/flutter',
@@ -126,7 +129,6 @@ void main() {
         ),
         flutterVersion: () => flutterVersion,
         devToolsVersion: () => '2.8.0',
-        userMessages: UserMessages(),
         artifacts: Artifacts.test(),
         fileSystem: MemoryFileSystem.test(),
         operatingSystemUtils: FakeOperatingSystemUtils(name: 'Windows'),
@@ -153,7 +155,6 @@ void main() {
       platform: FakePlatform(operatingSystem: 'windows', localeName: 'en_US.UTF-8'),
       flutterVersion: () => FakeThrowingFlutterVersion(),
       devToolsVersion: () => '2.8.0',
-      userMessages: UserMessages(),
       artifacts: Artifacts.test(),
       fileSystem: MemoryFileSystem.test(),
       operatingSystemUtils: FakeOperatingSystemUtils(name: 'Windows'),
@@ -191,7 +192,6 @@ void main() {
       platform: platform,
       flutterVersion: () => flutterVersion,
       devToolsVersion: () => '2.8.0',
-      userMessages: UserMessages(),
       artifacts: artifacts,
       fileSystem: fileSystem,
       processManager: FakeProcessManager.any(),
@@ -222,7 +222,6 @@ void main() {
       platform: platform,
       flutterVersion: () => flutterVersion,
       devToolsVersion: () => '2.8.0',
-      userMessages: UserMessages(),
       artifacts: artifacts,
       fileSystem: fileSystem,
       processManager: FakeProcessManager.any(),
@@ -254,7 +253,6 @@ void main() {
       platform: platform,
       flutterVersion: () => flutterVersion,
       devToolsVersion: () => '2.8.0',
-      userMessages: UserMessages(),
       artifacts: artifacts,
       fileSystem: fileSystem,
       processManager: FakeProcessManager.any(),
@@ -286,7 +284,6 @@ void main() {
       platform: platform,
       flutterVersion: () => flutterVersion,
       devToolsVersion: () => '2.8.0',
-      userMessages: UserMessages(),
       artifacts: artifacts,
       fileSystem: fileSystem,
       processManager: FakeProcessManager.any(),
@@ -319,7 +316,6 @@ void main() {
         ),
         flutterVersion: () => FakeFlutterVersion(frameworkVersion: '1.0.0', branch: 'beta'),
         devToolsVersion: () => '2.8.0',
-        userMessages: UserMessages(),
         artifacts: Artifacts.test(),
         fileSystem: MemoryFileSystem.test(),
         processManager: FakeProcessManager.any(),
@@ -353,7 +349,6 @@ void main() {
       platform: FakePlatform(localeName: 'en_US.UTF-8'),
       flutterVersion: () => FakeFlutterVersion(branch: 'unknown', frameworkVersion: '1.0.0'),
       devToolsVersion: () => '2.8.0',
-      userMessages: UserMessages(),
       artifacts: Artifacts.test(),
       fileSystem: MemoryFileSystem.test(),
       processManager: FakeProcessManager.any(),
@@ -371,7 +366,7 @@ void main() {
           const ValidationMessage.hint(
             'Flutter version 1.0.0 on channel [user-branch] at /sdk/flutter\n'
             'Currently on an unknown channel. Run `flutter channel` to switch to an official channel.\n'
-            "If that doesn't fix the issue, reinstall Flutter by following instructions at https://flutter.dev/setup.",
+            "If that doesn't fix the issue, try deleting the 'bin/cache/flutter.version.json' file in your Flutter SDK directory and then reinstall Flutter by following instructions at https://flutter.dev/setup.",
           ),
           const ValidationMessage(
             'If those were intentional, you can disregard the above warnings; however it is '
@@ -387,7 +382,6 @@ void main() {
       platform: FakePlatform(localeName: 'en_US.UTF-8'),
       flutterVersion: () => FakeFlutterVersion(frameworkVersion: '0.0.0-unknown', branch: 'beta'),
       devToolsVersion: () => '2.8.0',
-      userMessages: UserMessages(),
       artifacts: Artifacts.test(),
       fileSystem: MemoryFileSystem.test(),
       processManager: FakeProcessManager.any(),
@@ -405,7 +399,7 @@ void main() {
           const ValidationMessage.hint(
             'Flutter version 0.0.0-unknown on channel beta at /sdk/flutter\n'
             'Cannot resolve current version, possibly due to local changes.\n'
-            'Reinstall Flutter by following instructions at https://flutter.dev/setup.',
+            "If that doesn't fix the issue, try deleting the 'bin/cache/flutter.version.json' file in your Flutter SDK directory and then reinstall Flutter by following instructions at https://flutter.dev/setup.",
           ),
           const ValidationMessage(
             'If those were intentional, you can disregard the above warnings; however it is '
@@ -422,7 +416,6 @@ void main() {
         platform: FakePlatform(localeName: 'en_US.UTF-8'),
         flutterVersion: () => FakeFlutterVersion(frameworkVersion: '1.0.0', branch: 'beta'),
         devToolsVersion: () => '2.8.0',
-        userMessages: UserMessages(),
         artifacts: Artifacts.test(),
         fileSystem: MemoryFileSystem.test(),
         processManager: FakeProcessManager.any(),
@@ -452,7 +445,6 @@ void main() {
           repositoryUrl: 'https://githubmirror.com/flutter.git',
         ),
         devToolsVersion: () => '2.8.0',
-        userMessages: UserMessages(),
         artifacts: Artifacts.test(),
         fileSystem: MemoryFileSystem.test(),
         processManager: FakeProcessManager.any(),
@@ -487,7 +479,6 @@ void main() {
         flutterVersion: () =>
             FakeFlutterVersion(frameworkVersion: '1.0.0', branch: 'beta', repositoryUrl: null),
         devToolsVersion: () => '2.8.0',
-        userMessages: UserMessages(),
         artifacts: Artifacts.test(),
         fileSystem: MemoryFileSystem.test(),
         processManager: FakeProcessManager.any(),
@@ -514,6 +505,43 @@ void main() {
         ),
       );
     });
+
+    testWithoutContext('sanitizes credentials in FLUTTER_GIT_URL', () async {
+      final flutterValidator = FlutterValidator(
+        platform: FakePlatform(
+          localeName: 'en_US.UTF-8',
+          environment: const <String, String>{
+            'FLUTTER_GIT_URL': 'https://env_secret@githubmirror.com/flutter.git',
+          },
+        ),
+        flutterVersion: () => FakeFlutterVersion(frameworkVersion: '1.0.0', branch: 'beta'),
+        devToolsVersion: () => '2.8.0',
+        artifacts: Artifacts.test(),
+        fileSystem: MemoryFileSystem.test(),
+        processManager: FakeProcessManager.any(),
+        operatingSystemUtils: FakeOperatingSystemUtils(name: 'Linux'),
+        flutterRoot: () => '/sdk/flutter',
+        featureFlags: TestFeatureFlags(),
+      );
+
+      final ValidationResult result = await flutterValidator.validate();
+      expect(
+        result,
+        _matchDoctorValidation(
+          validationType: ValidationType.partial,
+          statusInfo: 'Channel beta, 1.0.0, on Linux, locale en_US.UTF-8',
+          messages: containsAll(const <ValidationMessage>[
+            ValidationMessage.hint(
+              'Upstream repository https://github.com/flutter/flutter.git is not the same as FLUTTER_GIT_URL',
+            ),
+            ValidationMessage('FLUTTER_GIT_URL = https://githubmirror.com/flutter.git'),
+          ]),
+        ),
+      );
+      for (final ValidationMessage message in result.messages) {
+        expect(message.message, isNot(contains('env_secret')));
+      }
+    });
   });
 
   testWithoutContext(
@@ -523,7 +551,6 @@ void main() {
         platform: FakePlatform(localeName: 'en_US.UTF-8'),
         flutterVersion: () => FakeFlutterVersion(frameworkVersion: '1.0.0', branch: 'beta'),
         devToolsVersion: () => '2.8.0',
-        userMessages: UserMessages(),
         artifacts: Artifacts.test(),
         fileSystem: MemoryFileSystem.test(),
         processManager: FakeProcessManager.any(),
@@ -556,7 +583,6 @@ void main() {
       platform: FakePlatform(localeName: 'en_US.UTF-8'),
       flutterVersion: () => FakeFlutterVersion(frameworkVersion: '1.0.0', branch: 'beta'),
       devToolsVersion: () => '2.8.0',
-      userMessages: UserMessages(),
       artifacts: Artifacts.test(),
       fileSystem: MemoryFileSystem.test(),
       processManager: FakeProcessManager.any(),
@@ -594,7 +620,6 @@ void main() {
       platform: FakePlatform(operatingSystem: 'windows', localeName: 'en_US.UTF-8'),
       flutterVersion: () => FakeFlutterVersion(frameworkVersion: '1.0.0', branch: 'beta'),
       devToolsVersion: () => '2.8.0',
-      userMessages: UserMessages(),
       artifacts: Artifacts.test(),
       fileSystem: fs,
       processManager: FakeProcessManager.empty(),
@@ -633,7 +658,6 @@ void main() {
       platform: FakePlatform(operatingSystem: 'windows', localeName: 'en_US.UTF-8'),
       flutterVersion: () => FakeFlutterVersion(frameworkVersion: '1.0.0', branch: 'beta'),
       devToolsVersion: () => '2.8.0',
-      userMessages: UserMessages(),
       artifacts: Artifacts.test(),
       fileSystem: fs,
       processManager: FakeProcessManager.empty(),
@@ -661,13 +685,73 @@ void main() {
     );
   });
 
+  testWithoutContext(
+    'allows flutter and dart binaries from a symlinked Flutter SDK on Windows',
+    () async {
+      const flutterRoot = r'C:\sdk\flutter_current';
+      const realFlutterRoot = r'C:\sdk\real_flutter';
+      const osName = 'Microsoft Windows';
+      final FileSystem fs = MemoryFileSystem.test(style: FileSystemStyle.windows);
+      fs.directory(fs.path.join(realFlutterRoot, 'bin')).createSync(recursive: true);
+      fs.file(fs.path.join(realFlutterRoot, 'bin', 'flutter')).createSync();
+      fs.file(fs.path.join(realFlutterRoot, 'bin', 'dart')).createSync();
+      fs.link(flutterRoot).createSync(realFlutterRoot);
+
+      final flutterValidator = FlutterValidator(
+        platform: FakePlatform(operatingSystem: 'windows', localeName: 'en_US.UTF-8'),
+        flutterVersion: () => FakeFlutterVersion(frameworkVersion: '1.0.0', branch: 'beta'),
+        devToolsVersion: () => '2.8.0',
+        artifacts: Artifacts.test(),
+        fileSystem: fs,
+        processManager: FakeProcessManager.empty(),
+        operatingSystemUtils: FakeOperatingSystemUtils(
+          name: osName,
+          fs: fs,
+          whichLookup: <String, File>{
+            'flutter': fs.file(fs.path.join(flutterRoot, 'bin', 'flutter')),
+            'dart': fs.file(fs.path.join(flutterRoot, 'bin', 'dart')),
+          },
+        ),
+        flutterRoot: () => flutterRoot,
+        featureFlags: TestFeatureFlags(),
+      );
+
+      final ValidationResult result = await flutterValidator.validate();
+      expect(
+        result,
+        _matchDoctorValidation(
+          validationType: ValidationType.success,
+          statusInfo: 'Channel beta, 1.0.0, on $osName, locale en_US.UTF-8',
+          messages: contains(
+            const ValidationMessage(
+              r'Flutter version 1.0.0 on channel beta at C:\sdk\flutter_current',
+            ),
+          ),
+        ),
+      );
+      expect(
+        result.messages.where(
+          (ValidationMessage message) =>
+              message.message.contains('Warning: `flutter` on your path resolves to'),
+        ),
+        isEmpty,
+      );
+      expect(
+        result.messages.where(
+          (ValidationMessage message) =>
+              message.message.contains('Warning: `dart` on your path resolves to'),
+        ),
+        isEmpty,
+      );
+    },
+  );
+
   testWithoutContext('detects flutter and dart from outside flutter sdk', () async {
     final FileSystem fs = MemoryFileSystem.test();
     final flutterValidator = FlutterValidator(
       platform: FakePlatform(localeName: 'en_US.UTF-8'),
       flutterVersion: () => FakeFlutterVersion(frameworkVersion: '1.0.0', branch: 'beta'),
       devToolsVersion: () => '2.8.0',
-      userMessages: UserMessages(),
       artifacts: Artifacts.test(),
       fileSystem: fs,
       processManager: FakeProcessManager.any(),
@@ -704,7 +788,6 @@ void main() {
       platform: FakePlatform(localeName: 'en_US.UTF-8'),
       flutterVersion: () => FakeFlutterVersion(frameworkVersion: '1.0.0', branch: 'beta'),
       devToolsVersion: () => '2.8.0',
-      userMessages: UserMessages(),
       artifacts: Artifacts.test(),
       fileSystem: fs,
       processManager: FakeProcessManager.any(),
@@ -731,6 +814,45 @@ void main() {
               'message',
               contains('Consider adding /sdk/flutter/bin to the front of your path'),
             ),
+          ),
+        ),
+      ),
+    );
+  });
+
+  testWithoutContext('FlutterValidator shows a warning message on Intel Macs', () async {
+    final flutterVersion = FakeFlutterVersion(frameworkVersion: '1.0.0', branch: 'beta');
+    final fileSystem = MemoryFileSystem.test();
+    final artifacts = Artifacts.test();
+    final flutterValidator = FlutterValidator(
+      platform: FakePlatform(
+        operatingSystem: 'macos',
+        localeName: 'en_US.UTF-8',
+        environment: <String, String>{},
+      ),
+      flutterVersion: () => flutterVersion,
+      devToolsVersion: () => '2.8.0',
+      artifacts: artifacts,
+      fileSystem: fileSystem,
+      flutterRoot: () => '/sdk/flutter',
+      operatingSystemUtils: FakeOperatingSystemUtils(
+        name: 'macOS',
+        hostPlatform: HostPlatform.darwin_x64,
+        fs: fileSystem,
+      ),
+      processManager: FakeProcessManager.any(),
+      featureFlags: TestFeatureFlags(),
+    );
+
+    expect(
+      await flutterValidator.validate(),
+      _matchDoctorValidation(
+        validationType: ValidationType.partial,
+        statusInfo: 'Channel beta, 1.0.0, on macOS, locale en_US.UTF-8',
+        messages: _first(
+          const ValidationMessage.hint(
+            'Flutter is deprecating support for Intel-based Macs. '
+            'A future version of Flutter will require an Apple Silicon Mac to build applications.',
           ),
         ),
       ),
@@ -776,7 +898,7 @@ class FakeThrowingFlutterVersion extends FakeFlutterVersion {
 }
 
 class FakeFlutterFeatures extends FeatureFlags {
-  const FakeFlutterFeatures(this.allFeatures, {required bool enabled}) : _enabled = enabled;
+  const FakeFlutterFeatures(this.allFeatures, {required this._enabled});
   final bool _enabled;
 
   @override
@@ -823,6 +945,21 @@ class FakeFlutterFeatures extends FeatureFlags {
 
   @override
   bool get isUISceneMigrationEnabled => _enabled;
+
+  @override
+  bool get isRiscv64SupportEnabled => _enabled;
+
+  @override
+  bool get isRecordUseEnabled => _enabled;
+
+  @override
+  bool get isMacOSArm64OnlyEnabled => _enabled;
+
+  @override
+  bool get isHcppEnabled => _enabled;
+
+  @override
+  bool get isToolExtensionsEnabled => _enabled;
 
   @override
   final List<Feature> allFeatures;

@@ -32,14 +32,12 @@ import 'cache.dart';
 import 'custom_devices/custom_devices_config.dart';
 import 'dart/pub.dart';
 import 'devfs.dart';
-import 'device.dart';
 import 'devtools_launcher.dart';
 import 'doctor.dart';
 import 'emulator.dart';
 import 'features.dart';
 import 'flutter_application_package.dart';
 import 'flutter_cache.dart';
-import 'flutter_device_manager.dart';
 import 'flutter_features.dart';
 import 'flutter_features_config.dart';
 import 'flutter_manifest.dart';
@@ -63,8 +61,6 @@ import 'ohos/ohos_sdk.dart';
 import 'ohos/ohos_workflow.dart';
 import 'persistent_tool_state.dart';
 import 'reporting/crash_reporting.dart';
-import 'reporting/first_run.dart';
-import 'reporting/reporting.dart';
 import 'reporting/unified_analytics.dart';
 import 'resident_runner.dart';
 import 'run_hot.dart';
@@ -108,6 +104,7 @@ Future<T> runInContext<T>(FutureOr<T> Function() runner, {Map<Type, Generator>? 
         gradleUtils: globals.gradleUtils!,
         platform: globals.platform,
         androidStudio: globals.androidStudio,
+        androidSdk: globals.androidSdk,
       ),
       AndroidLicenseValidator: () => AndroidLicenseValidator(
         platform: globals.platform,
@@ -122,15 +119,27 @@ Future<T> runInContext<T>(FutureOr<T> Function() runner, {Map<Type, Generator>? 
       OhosSdk: OhosSdk.localOhosSdk,
       HmosSdk: HmosSdk.localHmosSdk,
       HarmonySdk: HarmonySdk.locateHarmonySdk,
-      OhosBuilder:()=> OhosHvigorBuilder(
+      OhosBuilder: () => OhosHvigorBuilder(
         logger: globals.logger,
         processManager: globals.processManager,
         fileSystem: globals.fs,
         artifacts: globals.artifacts!,
-        usage: globals.flutterUsage,
         hvigorUtils: globals.hvigorUtils!,
         platform: globals.platform,
       ),
+      OhosValidator: () => OhosValidator(
+        ohosSdk: globals.harmonySdk,
+        fileSystem: globals.fs,
+        logger: globals.logger,
+        platform: globals.platform,
+        processManager: globals.processManager,
+        userMessages: globals.userMessages,
+      ),
+      OhosWorkflow: () => OhosWorkflow(
+        ohosSdk: globals.harmonySdk,
+        featureFlags: featureFlags,
+      ),
+      HvigorUtils: () => HvigorUtils(),
       AndroidStudio: AndroidStudio.latestValid,
       AndroidValidator: () => AndroidValidator(
         java: globals.java,
@@ -139,6 +148,7 @@ Future<T> runInContext<T>(FutureOr<T> Function() runner, {Map<Type, Generator>? 
         platform: globals.platform,
         userMessages: globals.userMessages,
         processManager: globals.processManager,
+        osUtils: globals.os,
       ),
       AndroidWorkflow: () =>
           AndroidWorkflow(androidSdk: globals.androidSdk, featureFlags: featureFlags),
@@ -155,17 +165,6 @@ Future<T> runInContext<T>(FutureOr<T> Function() runner, {Map<Type, Generator>? 
         cache: globals.cache,
         platform: globals.platform,
         operatingSystemUtils: globals.os,
-      ),
-      OhosValidator: () => OhosValidator(
-          ohosSdk: globals.harmonySdk,
-          fileSystem: globals.fs,
-          logger: globals.logger,
-          platform: globals.platform,
-          processManager: globals.processManager,
-          userMessages: globals.userMessages),
-      OhosWorkflow: () => OhosWorkflow(
-        ohosSdk: globals.harmonySdk,
-        featureFlags: featureFlags,
       ),
       AssetBundleFactory: () {
         return AssetBundleFactory.defaultInstance(
@@ -185,6 +184,7 @@ Future<T> runInContext<T>(FutureOr<T> Function() runner, {Map<Type, Generator>? 
         platform: globals.platform,
         osUtils: globals.os,
         projectFactory: globals.projectFactory,
+        stdio: globals.stdio,
       ),
       CocoaPods: () => CocoaPods(
         fileSystem: globals.fs,
@@ -212,28 +212,6 @@ Future<T> runInContext<T>(FutureOr<T> Function() runner, {Map<Type, Generator>? 
         flutterProjectFactory: globals.projectFactory,
       ),
       DevFSConfig: () => DevFSConfig(),
-      DeviceManager: () => FlutterDeviceManager(
-        logger: globals.logger,
-        processManager: globals.processManager,
-        platform: globals.platform,
-        androidSdk: globals.androidSdk,
-        ohosSdk: globals.harmonySdk,
-        iosSimulatorUtils: globals.iosSimulatorUtils!,
-        featureFlags: featureFlags,
-        fileSystem: globals.fs,
-        iosWorkflow: globals.iosWorkflow!,
-        artifacts: globals.artifacts!,
-        flutterVersion: globals.flutterVersion,
-        ohosWorkflow: ohosWorkflow!,
-        androidWorkflow: androidWorkflow!,
-        xcDevice: globals.xcdevice!,
-        userMessages: globals.userMessages,
-        windowsWorkflow: windowsWorkflow!,
-        macOSWorkflow: MacOSWorkflow(platform: globals.platform, featureFlags: featureFlags),
-        operatingSystemUtils: globals.os,
-        customDevicesConfig: globals.customDevicesConfig,
-        nativeAssetsBuilder: globals.nativeAssetsBuilder,
-      ),
       DevtoolsLauncher: () => DevtoolsServerLauncher(
         processManager: globals.processManager,
         artifacts: globals.artifacts!,
@@ -256,7 +234,10 @@ Future<T> runInContext<T>(FutureOr<T> Function() runner, {Map<Type, Generator>? 
           globalConfig: globals.config,
           platform: globals.platform,
           projectManifest: FlutterManifest.createFromPath(
-            globals.fs.path.join(globals.fs.currentDirectory.path, 'pubspec.yaml'),
+            globals.fs.path.join(
+              findProjectRoot(globals.fs) ?? globals.fs.currentDirectory.path,
+              'pubspec.yaml',
+            ),
             fileSystem: globals.fs,
             logger: globals.logger,
           ),
@@ -272,12 +253,12 @@ Future<T> runInContext<T>(FutureOr<T> Function() runner, {Map<Type, Generator>? 
         platform: globals.platform,
         cache: globals.cache,
       ),
-      HvigorUtils:() => HvigorUtils(),
       HotRunnerConfig: () => HotRunnerConfig(),
       IOSSimulatorUtils: () => IOSSimulatorUtils(
         logger: globals.logger,
         processManager: globals.processManager,
         xcode: globals.xcode!,
+        operatingSystemUtils: globals.os,
       ),
       IOSWorkflow: () => IOSWorkflow(
         featureFlags: featureFlags,
@@ -333,6 +314,7 @@ Future<T> runInContext<T>(FutureOr<T> Function() runner, {Map<Type, Generator>? 
       ProcessManager: () => ErrorHandlingProcessManager(
         delegate: const LocalProcessManager(),
         platform: globals.platform,
+        analytics: () => globals.analytics,
       ),
       ProcessUtils: () =>
           ProcessUtils(processManager: globals.processManager, logger: globals.logger),
@@ -345,10 +327,6 @@ Future<T> runInContext<T>(FutureOr<T> Function() runner, {Map<Type, Generator>? 
       ),
       Stdio: () => Stdio(),
       SystemClock: () => const SystemClock(),
-      Usage: () => Usage(
-        runningOnBot: runningOnBot,
-        firstRunMessenger: FirstRunMessenger(persistentToolState: globals.persistentToolState!),
-      ),
       UserMessages: () => UserMessages(),
       VisualStudioValidator: () => VisualStudioValidator(
         userMessages: globals.userMessages,
@@ -379,7 +357,7 @@ Future<T> runInContext<T>(FutureOr<T> Function() runner, {Map<Type, Generator>? 
         platform: globals.platform,
         xcode: globals.xcode!,
         iproxy: IProxy(
-          iproxyPath: globals.artifacts!.getHostArtifact(HostArtifact.iproxy).path,
+          artifacts: globals.artifacts!,
           logger: globals.logger,
           processManager: globals.processManager,
           dyLdLibEntry: globals.cache.dyLdLibEntry,

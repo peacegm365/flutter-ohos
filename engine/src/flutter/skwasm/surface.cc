@@ -4,7 +4,7 @@
 
 #include "flutter/skwasm/surface.h"
 
-#include <algorithm>
+#include <atomic>
 
 #include <emscripten/wasm_worker.h>
 
@@ -41,21 +41,45 @@
 //    the Dart code, which will complete the future that was returned by the
 //    original Dart method call.
 
-Skwasm::Surface::Surface() {
-  if (skwasm_isSingleThreaded()) {
-    skwasm_connectThread(0);
-  } else {
-    assert(emscripten_is_main_browser_thread());
+namespace {
+// We store the raster thread ID in a global atomic rather than a function-local
+// static variable to avoid compiler-generated __cxa_guard locks. In Emscripten
+// with -sWASM_WORKERS=1, condition variables (pthread_cond_wait) are stubs, so
+// any contention or re-entrancy during function-local static initialization
+// would result in an unrecoverable busy-spin on the main browser thread.
+std::atomic<bool> g_raster_thread_initialized{false};
+unsigned long g_raster_thread = 0;
+}  // namespace
 
-    thread_ = emscripten_malloc_wasm_worker(65536);
-    emscripten_wasm_worker_post_function_v(thread_, []() {
+unsigned long Skwasm::GetRasterThread() {
+  if (!g_raster_thread_initialized.load(std::memory_order_acquire)) {
+    if (skwasm_isSingleThreaded()) {
+      skwasm_connectThread(0);
+      g_raster_thread = 0UL;
+      g_raster_thread_initialized.store(true, std::memory_order_release);
+      return 0UL;
+    }
+    assert(emscripten_is_main_browser_thread());
+    unsigned long t = emscripten_malloc_wasm_worker(65536);
+    // Publish the raster thread ID before posting any work or message listeners
+    // so any worker or callback can safely read g_raster_thread immediately.
+    g_raster_thread = t;
+    g_raster_thread_initialized.store(true, std::memory_order_release);
+
+    emscripten_wasm_worker_post_function_v(t, []() {
       // Listen to the main thread from the worker
       skwasm_connectThread(0);
     });
 
-    // Listen to messages from the worker
-    skwasm_connectThread(thread_);
+    // Listen to messages from the worker on the main thread
+    skwasm_connectThread(t);
   }
+  return g_raster_thread;
+}
+
+Skwasm::Surface::Surface() {
+  // Ensure the raster thread is initialized
+  GetRasterThread();
 }
 
 // General getters are implemented in the header.
@@ -78,7 +102,12 @@ void Skwasm::Surface::Dispose() {
 uint32_t Skwasm::Surface::SetCanvas(SkwasmObject canvas) {
   assert(emscripten_is_main_browser_thread());
   uint32_t callback_id = ++current_callback_id_;
-  skwasm_dispatchTransferCanvas(thread_, this, canvas, callback_id);
+
+  // Allocated here instead of on the worker so that current_callback_id_ is
+  // only ever modified on the main thread.
+  context_lost_callback_id_ = ++current_callback_id_;
+
+  skwasm_dispatchTransferCanvas(GetRasterThread(), this, canvas, callback_id);
   return callback_id;
 }
 
@@ -96,7 +125,8 @@ void Skwasm::Surface::ReceiveCanvasOnWorker(SkwasmObject canvas,
   }
   canvas_width_ = 1;
   canvas_height_ = 1;
-  gl_context_ = skwasm_getGlContextForCanvas(canvas, this);
+  bool antialias = skwasm_isWimp();
+  gl_context_ = skwasm_getGlContextForCanvas(canvas, antialias, this);
   if (!gl_context_) {
     printf("Failed to create context!\n");
     return;
@@ -120,9 +150,11 @@ void Skwasm::Surface::ReceiveCanvasOnWorker(SkwasmObject canvas,
   render_context_ = Skwasm::RenderContext::Make(sample_count, stencil);
   render_context_->Resize(canvas_width_, canvas_height_);
 
-  context_lost_callback_id_ = ++current_callback_id_;
+  if (resource_cache_limit_) {
+    render_context_->SetResourceCacheLimit(*resource_cache_limit_);
+  }
 
-  skwasm_reportInitialized(this, context_lost_callback_id_, callback_id);
+  skwasm_reportInitialized(this, callback_id);
 }
 
 // Resizing
@@ -131,7 +163,8 @@ uint32_t Skwasm::Surface::SetSize(int width, int height) {
   assert(emscripten_is_main_browser_thread());
   uint32_t callback_id = ++current_callback_id_;
 
-  skwasm_dispatchResizeSurface(thread_, this, width, height, callback_id);
+  skwasm_dispatchResizeSurface(GetRasterThread(), this, width, height,
+                               callback_id);
   return callback_id;
 }
 
@@ -158,7 +191,9 @@ void Skwasm::Surface::ResizeSurface(int width, int height) {
 // Rendering
 
 uint32_t Skwasm::Surface::RenderPictures(flutter::DisplayList** pictures,
-                                         int count) {
+                                         int count,
+                                         int width,
+                                         int height) {
   assert(emscripten_is_main_browser_thread());
   uint32_t callback_id = ++current_callback_id_;
   std::unique_ptr<sk_sp<flutter::DisplayList>[]> picture_pointers =
@@ -169,8 +204,9 @@ uint32_t Skwasm::Surface::RenderPictures(flutter::DisplayList** pictures,
 
   // Releasing picture_pointers here and will recreate the unique_ptr on the
   // other thread See surface_renderPicturesOnWorker
-  skwasm_dispatchRenderPictures(thread_, this, picture_pointers.release(),
-                                count, callback_id);
+  skwasm_dispatchRenderPictures(GetRasterThread(), this,
+                                picture_pointers.release(), count, width,
+                                height, callback_id);
   return callback_id;
 }
 
@@ -183,8 +219,14 @@ void Skwasm::Surface::OnRenderComplete(uint32_t callback_id,
 void Skwasm::Surface::RenderPicturesOnWorker(
     sk_sp<flutter::DisplayList>* pictures,
     int picture_count,
+    int width,
+    int height,
     uint32_t callback_id,
     double raster_start) {
+  // Resizing here, rather than in a separate message, guarantees that no other
+  // message (e.g. a render for a differently-sized view) can resize the surface
+  // between the resize and the capture below.
+  ResizeSurface(width, height);
   Skwasm::makeCurrent(gl_context_);
   // This is initialized on the first call to `skwasm_captureImageBitmap` and
   // then populated with more bitmaps on subsequent calls.
@@ -207,7 +249,8 @@ uint32_t Skwasm::Surface::RasterizeImage(flutter::DlImage* image,
   uint32_t callback_id = ++current_callback_id_;
   image->ref();
 
-  skwasm_dispatchRasterizeImage(thread_, this, image, format, callback_id);
+  skwasm_dispatchRasterizeImage(GetRasterThread(), this, image, format,
+                                callback_id);
   return callback_id;
 }
 
@@ -222,6 +265,11 @@ void Skwasm::Surface::RasterizeImageOnWorker(flutter::DlImage* image,
   // We handle PNG encoding with browser APIs so that we can omit libpng from
   // skia to save binary size.
   assert(format != Skwasm::ImageByteFormat::png);
+  // The Skia render context draws the image to the surface and reads it back
+  // with `glReadPixels`, so the surface must be at least as large as the image.
+  // Resize in this message so that a concurrent render cannot change the size
+  // in between.
+  ResizeSurface(image->width(), image->height());
   Skwasm::makeCurrent(gl_context_);
   SkAlphaType alpha_type = format == Skwasm::ImageByteFormat::rawStraightRgba
                                ? SkAlphaType::kUnpremul_SkAlphaType
@@ -235,17 +283,8 @@ void Skwasm::Surface::RasterizeImageOnWorker(flutter::DlImage* image,
   data = SkData::MakeUninitialized(byte_size);
   uint8_t* pixels = reinterpret_cast<uint8_t*>(data->writable_data());
 
-  // TODO(jacksongardner):
-  // Normally we'd just call `readPixels` on the image. However, this doesn't
-  // actually work in some cases due to a skia bug. Instead, we just draw the
-  // image to our scratch canvas and grab the pixels out directly with
-  // `glReadPixels`. Once the skia bug is fixed, we should switch back to using
-  // `SkImage::readPixels` instead.
-  // See https://g-issues.skia.org/issues/349201915
-  render_context_->RenderImage(image, format);
-
-  emscripten_glReadPixels(0, 0, image->width(), image->height(), GL_RGBA,
-                          GL_UNSIGNED_BYTE, reinterpret_cast<void*>(pixels));
+  render_context_->RasterizeImage(image, format,
+                                  reinterpret_cast<void*>(pixels));
 
   image->unref();
   skwasm_postRasterizeResult(this, data.release(), callback_id);
@@ -256,7 +295,7 @@ void Skwasm::Surface::RasterizeImageOnWorker(flutter::DlImage* image,
 uint32_t Skwasm::Surface::TriggerContextLoss() {
   assert(emscripten_is_main_browser_thread());
   uint32_t callback_id = ++current_callback_id_;
-  skwasm_dispatchTriggerContextLoss(thread_, this, callback_id);
+  skwasm_dispatchTriggerContextLoss(GetRasterThread(), this, callback_id);
   return callback_id;
 }
 
@@ -286,14 +325,26 @@ void Skwasm::Surface::OnContextLost() {
 
 // Other
 
+// Main thread only
 void Skwasm::Surface::SetResourceCacheLimit(int bytes) {
-  render_context_->SetResourceCacheLimit(bytes);
+  assert(emscripten_is_main_browser_thread());
+  skwasm_dispatchSetResourceCacheLimit(GetRasterThread(), this, bytes);
+}
+
+// Worker thread only
+void Skwasm::Surface::SetResourceCacheLimitOnWorker(int bytes) {
+  // Always stored so ReceiveCanvasOnWorker can reapply it whenever the
+  // render context is (re)created.
+  resource_cache_limit_ = bytes;
+  if (render_context_) {
+    render_context_->SetResourceCacheLimit(bytes);
+  }
 }
 
 std::unique_ptr<Skwasm::TextureSourceWrapper>
 Skwasm::Surface::CreateTextureSourceWrapper(SkwasmObject texture_source) {
   return std::unique_ptr<Skwasm::TextureSourceWrapper>(
-      new Skwasm::TextureSourceWrapper(thread_, texture_source));
+      new Skwasm::TextureSourceWrapper(texture_source));
 }
 
 // Private methods
@@ -306,14 +357,13 @@ void Skwasm::Surface::RecreateSurface() {
 
 // TextureSourceWrapper implementation
 
-Skwasm::TextureSourceWrapper::TextureSourceWrapper(unsigned long thread_id,
-                                                   SkwasmObject texture_source)
-    : raster_thread_id_(thread_id) {
-  skwasm_setAssociatedObjectOnThread(thread_id, this, texture_source);
+Skwasm::TextureSourceWrapper::TextureSourceWrapper(
+    SkwasmObject texture_source) {
+  skwasm_setAssociatedObjectOnThread(GetRasterThread(), this, texture_source);
 }
 
 Skwasm::TextureSourceWrapper::~TextureSourceWrapper() {
-  skwasm_disposeAssociatedObjectOnThread(raster_thread_id_, this);
+  skwasm_disposeAssociatedObjectOnThread(GetRasterThread(), this);
 }
 
 SkwasmObject Skwasm::TextureSourceWrapper::GetTextureSource() {
@@ -363,7 +413,7 @@ SKWASM_EXPORT void surface_onResizeComplete(Skwasm::Surface* surface,
 }
 
 SKWASM_EXPORT unsigned long surface_getThreadId(Skwasm::Surface* surface) {
-  return surface->GetThreadId();
+  return Skwasm::GetRasterThread();
 }
 
 SKWASM_EXPORT EMSCRIPTEN_WEBGL_CONTEXT_HANDLE
@@ -399,7 +449,7 @@ SKWASM_EXPORT void surface_setCallbackHandler(
 SKWASM_EXPORT void surface_destroy(Skwasm::Surface* surface) {
   Skwasm::live_surface_count--;
   // Dispatch to the worker
-  skwasm_dispatchDisposeSurface(surface->GetThreadId(), surface);
+  skwasm_dispatchDisposeSurface(Skwasm::GetRasterThread(), surface);
 }
 
 SKWASM_EXPORT void surface_dispose(Skwasm::Surface* surface) {
@@ -409,26 +459,37 @@ SKWASM_EXPORT void surface_dispose(Skwasm::Surface* surface) {
 
 SKWASM_EXPORT void surface_setResourceCacheLimitBytes(Skwasm::Surface* surface,
                                                       int bytes) {
+  // Dispatch to the worker, which owns the render context.
   surface->SetResourceCacheLimit(bytes);
+}
+
+SKWASM_EXPORT void surface_setResourceCacheLimitOnWorker(
+    Skwasm::Surface* surface,
+    int bytes) {
+  surface->SetResourceCacheLimitOnWorker(bytes);
 }
 
 SKWASM_EXPORT uint32_t surface_renderPictures(Skwasm::Surface* surface,
                                               flutter::DisplayList** pictures,
-                                              int count) {
-  return surface->RenderPictures(pictures, count);
+                                              int count,
+                                              int width,
+                                              int height) {
+  return surface->RenderPictures(pictures, count, width, height);
 }
 
 SKWASM_EXPORT void surface_renderPicturesOnWorker(
     Skwasm::Surface* surface,
     sk_sp<flutter::DisplayList>* pictures,
     int picture_count,
+    int width,
+    int height,
     uint32_t callback_id,
     double raster_start) {
   // This will release the pictures when they leave scope.
   std::unique_ptr<sk_sp<flutter::DisplayList>[]> pictures_pointer =
       std::unique_ptr<sk_sp<flutter::DisplayList>[]>(pictures);
-  surface->RenderPicturesOnWorker(pictures, picture_count, callback_id,
-                                  raster_start);
+  surface->RenderPicturesOnWorker(pictures, picture_count, width, height,
+                                  callback_id, raster_start);
 }
 
 SKWASM_EXPORT uint32_t surface_rasterizeImage(Skwasm::Surface* surface,

@@ -45,7 +45,6 @@ static std::string GetGoldenFilePath(int refresh_rate, bool is_new) {
 
 static void TestPerformanceOverlayLayerGold(int refresh_rate) {
   std::string golden_file_path = GetGoldenFilePath(refresh_rate, false);
-  std::string new_golden_file_path = GetGoldenFilePath(refresh_rate, true);
 
   FixedRefreshRateStopwatch mock_stopwatch(
       fml::RefreshRateToFrameBudget(refresh_rate));
@@ -107,6 +106,7 @@ static void TestPerformanceOverlayLayerGold(int refresh_rate) {
 #else
   const bool golden_data_matches = golden_data->equals(snapshot_data.get());
   if (!golden_data_matches) {
+    std::string new_golden_file_path = GetGoldenFilePath(refresh_rate, true);
     SkFILEWStream wstream(new_golden_file_path.c_str());
     wstream.write(snapshot_data->data(), snapshot_data->size());
     wstream.flush();
@@ -184,8 +184,9 @@ TEST_F(PerformanceOverlayLayerTest, InvalidOptions) {
   const uint64_t overlay_opts = 0;
   auto layer = std::make_shared<PerformanceOverlayLayer>(overlay_opts);
 
-  // TODO(): Note calling code has to call set_paint_bounds right now.  Make
-  // this a constructor parameter and move the set_paint_bounds into Preroll
+  // TODO(team-engine): Note calling code has to call set_paint_bounds right
+  // now.  Make this a constructor parameter and move the set_paint_bounds
+  // into Preroll
   layer->set_paint_bounds(layer_bounds);
 
   layer->Preroll(preroll_context());
@@ -207,8 +208,9 @@ TEST_F(PerformanceOverlayLayerTest, SimpleRasterizerStatistics) {
   auto layer = std::make_shared<PerformanceOverlayLayer>(overlay_opts);
   auto font = PerformanceOverlayLayer::MakeStatisticsFont("");
 
-  // TODO(): Note calling code has to call set_paint_bounds right now.  Make
-  // this a constructor parameter and move the set_paint_bounds into Preroll
+  // TODO(team-engine): Note calling code has to call set_paint_bounds right
+  // now.  Make this a constructor parameter and move the set_paint_bounds
+  // into Preroll
   layer->set_paint_bounds(layer_bounds);
 
   layer->Preroll(preroll_context());

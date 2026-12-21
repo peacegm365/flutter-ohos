@@ -70,6 +70,7 @@ final gradleErrors = <GradleHandledError>[
   r8DexingBugInAgp73Handler,
   minSdkVersionHandler,
   transformInputIssueHandler,
+  javaHeapSpaceHandler,
   lockFileDepMissingHandler,
   minCompileSdkVersionHandler,
   incompatibleJavaAndAgpVersionsHandler,
@@ -233,7 +234,7 @@ final flavorUndefinedHandler = GradleHandledError(
       <String>[globals.gradleUtils!.getExecutable(project), 'app:tasks', '--all', '--console=auto'],
       throwOnError: true,
       workingDirectory: project.android.hostAppGradleRoot.path,
-      environment: globals.java?.environment,
+      environment: globals.java?.gradleEnvironment,
     );
     // Extract build types and product flavors.
     final variants = <String>{};
@@ -346,6 +347,26 @@ final transformInputIssueHandler = GradleHandledError(
   eventLabel: 'transform-input-issue',
 );
 
+/// Handler when a Gradle task fails due to Java heap space exhaustion.
+@visibleForTesting
+final javaHeapSpaceHandler = GradleHandledError(
+  test: _lineMatcher(const <String>['Java heap space']),
+  handler:
+      ({required String line, required FlutterProject project, required bool usesAndroidX}) async {
+        final String textInBold = globals.logger.terminal.bolden(
+          'Adjust the maximum Java heap allocation according to the documentation:\n'
+          'https://docs.gradle.org/current/userguide/config_gradle.html#sec:configuring_jvm_memory',
+        );
+        globals.printBox(
+          '${globals.logger.terminal.warningMark} The Gradle build ran out of Java heap space.\n'
+          '$textInBold',
+          title: _boxTitle,
+        );
+        return GradleBuildStatus.exit;
+      },
+  eventLabel: 'java-heap-space',
+);
+
 /// Handler when a dependency is missing in the lockfile.
 @visibleForTesting
 final lockFileDepMissingHandler = GradleHandledError(
@@ -424,22 +445,21 @@ final _minCompileSdkVersionPattern = RegExp(r'The minCompileSdk \(([0-9]+)\) spe
 @visibleForTesting
 final minCompileSdkVersionHandler = GradleHandledError(
   test: _minCompileSdkVersionPattern.hasMatch,
-  handler:
-      ({required String line, required FlutterProject project, required bool usesAndroidX}) async {
-        final Match? minCompileSdkVersionMatch = _minCompileSdkVersionPattern.firstMatch(line);
-        assert(minCompileSdkVersionMatch?.groupCount == 1);
+  handler: ({required String line, required FlutterProject project, required bool usesAndroidX}) async {
+    final Match? minCompileSdkVersionMatch = _minCompileSdkVersionPattern.firstMatch(line);
+    assert(minCompileSdkVersionMatch?.groupCount == 1);
 
-        final File gradleFile = project.android.appGradleFile;
-        globals.printBox(
-          '${globals.logger.terminal.warningMark} Your project requires a higher compileSdk version.\n'
-          'Fix this issue by bumping the compileSdk version in ${gradleFile.path}:\n'
-          'android {\n'
-          '  compileSdk ${minCompileSdkVersionMatch?.group(1)}\n'
-          '}',
-          title: _boxTitle,
-        );
-        return GradleBuildStatus.exit;
-      },
+    final File gradleFile = project.android.appGradleFile;
+    globals.printBox(
+      '${globals.logger.terminal.warningMark} Your project requires a higher compileSdk version.\n'
+      'Fix this issue by bumping the compileSdk version in ${gradleFile.path}:\n'
+      'android {\n'
+      '  compileSdk ${minCompileSdkVersionMatch?.group(1)}\n'
+      '}',
+      title: _boxTitle,
+    );
+    return GradleBuildStatus.exit;
+  },
   eventLabel: 'min-compile-sdk-version',
 );
 
@@ -506,8 +526,6 @@ final incompatibleJavaAndGradleVersionsHandler = GradleHandledError(
   handler:
       ({required String line, required FlutterProject project, required bool usesAndroidX}) async {
         final File gradlePropertiesFile = project.android.gradleWrapperPropertiesFile;
-        // TODO(reidbaker): Replace URL with constant defined in
-        // https://github.com/flutter/flutter/pull/123916.
         globals.printBox(
           "${globals.logger.terminal.warningMark} Your project's Gradle version "
           'is incompatible with the Java version that Flutter is using for Gradle.\n\n'
@@ -516,7 +534,7 @@ final incompatibleJavaAndGradleVersionsHandler = GradleHandledError(
           'Then, update the Gradle version specified in ${gradlePropertiesFile.path} '
           'to be compatible with that Java version. '
           'See the link below for more information on compatible Java/Gradle versions:\n'
-          'https://docs.gradle.org/current/userguide/compatibility.html#java\n\n',
+          '${AndroidProject.javaGradleCompatUrl}\n\n',
           title: _boxTitle,
         );
         return GradleBuildStatus.exit;
@@ -657,11 +675,22 @@ final missingNdkSourcePropertiesFile = GradleHandledError(
     ${globals.logger.terminal.warningMark} This is likely due to a malformed download of the NDK.
     This can be fixed by deleting the local NDK copy at: $path
     and allowing the Android Gradle Plugin to automatically re-download it.
+
+    If this keeps happening after a clean retry, Flutter's tool-side Android NDK provisioning
+    may have failed or been skipped before Gradle fell back to AGP's automatic download path.
     ''', title: _boxTitle);
         return GradleBuildStatus.exit;
       },
   eventLabel: 'ndk-missing-source-properties-file',
 );
+
+/// The URL for documentation on migrating to built-in Kotlin.
+const String kMigrateToBuiltInKotlinDocsUrl =
+    'https://docs.flutter.dev/release/breaking-changes/migrate-to-built-in-kotlin';
+
+/// The URL for documentation on opting out of the new AGP DSL.
+const String kOptOutOfNewDslDocsUrl =
+    'https://developer.android.com/build/releases/agp-9-0-0-release-notes';
 
 /// Handler when applying the kotlin-android plugin results in a build failure. This failure occurs when
 /// using AGP 9+ because built-in Kotlin has become the default behavior.
@@ -674,13 +703,11 @@ final applyingKotlinAndroidPluginErrorHandler = GradleHandledError(
   },
   handler:
       ({required String line, required FlutterProject project, required bool usesAndroidX}) async {
-        final File appGradleFile = project.android.appGradleFile;
-        globals.printBox(
-          '''
-${globals.logger.terminal.warningMark} Starting AGP 9+, the default has become built-in Kotlin. This results in a build failure when applying the kotlin-android plugin at ${appGradleFile.path}.
-\nTo resolve this, migrate to built-in Kotlin. For instructions on how to migrate, see: https://docs.flutter.dev/release/breaking-changes/migrate-to-agp-9''',
-          title: _boxTitle,
-        );
+        globals.printBox('''
+${globals.logger.terminal.warningMark} Starting AGP 9+, the default has become built-in Kotlin.
+This results in a build failure when applying the kotlin-android plugin.
+To resolve this, migrate to built-in Kotlin.
+\nFor instructions on how to migrate, see: $kMigrateToBuiltInKotlinDocsUrl''', title: _boxTitle);
 
         return GradleBuildStatus.exit;
       },
@@ -690,19 +717,24 @@ ${globals.logger.terminal.warningMark} Starting AGP 9+, the default has become b
 /// Handler when using the new AGP DSL interfaces. Starting AGP 9+, only the new
 /// DSL interfaces are used. This results in a failure because we still depend
 /// on old DSL types.
+///
+/// This only matches the `NullPointerException` line. Gradle prints
+/// `> Failed to apply plugin 'dev.flutter.flutter-gradle-plugin'` for every
+/// exception thrown while applying the Flutter Gradle plugin (for example,
+/// unsupported dependency version errors), so matching that line would show
+/// this box for unrelated failures.
 @visibleForTesting
 final useNewAgpDslErrorHandler = GradleHandledError(
-  test: _lineMatcher(const <String>[
-    "> Failed to apply plugin 'dev.flutter.flutter-gradle-plugin'",
-    '> java.lang.NullPointerException (no error message)',
-  ]),
+  test: _lineMatcher(const <String>['> java.lang.NullPointerException (no error message)']),
   handler:
       ({required String line, required FlutterProject project, required bool usesAndroidX}) async {
         final File appGradleFile = project.android.appGradleFile;
         globals.printBox(
           '''
-${globals.logger.terminal.warningMark} Starting AGP 9+, only the new DSL interface will be read. This results in a build failure when applying the Flutter Gradle plugin at ${appGradleFile.path}.
-\nTo resolve this update flutter or opt out of `android.newDsl`. For instructions on how to opt out, see: https://docs.flutter.dev/release/breaking-changes/migrate-to-agp-9
+${globals.logger.terminal.warningMark} Starting AGP 9+, only the new DSL interface will be read.
+This results in a build failure when applying the Flutter Gradle plugin at ${appGradleFile.path}.
+\nTo resolve this update flutter or opt out of `android.newDsl`.
+For instructions on how to opt out, see: $kOptOutOfNewDslDocsUrl
 \nIf you are not upgrading to AGP 9+, run `flutter analyze --suggestions` to check for incompatible dependencies.''',
           title: _boxTitle,
         );

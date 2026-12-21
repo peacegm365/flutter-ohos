@@ -22,7 +22,6 @@ import '../base/utils.dart';
 import '../build_info.dart';
 import '../globals.dart' as globals;
 import '../project.dart';
-import '../reporting/reporting.dart';
 import 'application_package.dart';
 import 'hvigor_utils.dart';
 import 'ohos_builder.dart';
@@ -342,13 +341,11 @@ class OhosHvigorBuilder implements OhosBuilder {
     required ProcessManager processManager,
     required FileSystem fileSystem,
     required Artifacts artifacts,
-    required Usage usage,
     required HvigorUtils hvigorUtils,
     required base_platform.Platform platform,
   })  : _logger = logger,
         _fileSystem = fileSystem,
         _artifacts = artifacts,
-        _usage = usage,
         _hvigorUtils = hvigorUtils,
         _fileSystemUtils =
             FileSystemUtils(fileSystem: fileSystem, platform: platform),
@@ -359,7 +356,6 @@ class OhosHvigorBuilder implements OhosBuilder {
             processManager: processManager,
             fileSystem: fileSystem,
             artifacts: artifacts,
-            usage: usage,
             hvigorUtils: hvigorUtils,
             platform: platform);
 
@@ -367,7 +363,6 @@ class OhosHvigorBuilder implements OhosBuilder {
   final ProcessUtils _processUtils;
   final FileSystem _fileSystem;
   final Artifacts _artifacts;
-  final Usage _usage;
   final HvigorUtils _hvigorUtils;
   final FileSystemUtils _fileSystemUtils;
 

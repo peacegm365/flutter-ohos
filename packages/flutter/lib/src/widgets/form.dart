@@ -243,6 +243,9 @@ class FormState extends State<Form> {
   bool _hasInteractedByUser = false;
   final Set<FormFieldState<dynamic>> _fields = <FormFieldState<dynamic>>{};
 
+  /// The [FormFieldState] objects that are currently registered with this [Form].
+  Iterable<FormFieldState<dynamic>> get fields => _fields;
+
   // Called when a form field has changed. This will cause all form fields
   // to rebuild, useful if form fields have interdependencies.
   void _fieldDidChange() {
@@ -333,6 +336,19 @@ class FormState extends State<Form> {
     _fieldDidChange();
   }
 
+  /// Clears the validation errors for all [FormField]s in this [Form]
+  /// without resetting their values.
+  ///
+  /// See also:
+  ///
+  ///  * [FormFieldState.clearError], which clears the error for a single form field.
+  void clearError() {
+    for (final FormFieldState<dynamic> field in _fields) {
+      field._clearErrorInternal();
+    }
+    _fieldDidChange();
+  }
+
   /// Validates every [FormField] that is a descendant of this [Form], and
   /// returns true if there are no errors.
   ///
@@ -392,12 +408,23 @@ class FormState extends State<Form> {
         unawaited(
           Future<void>(() async {
             await Future<void>.delayed(_kIOSAnnouncementDelayDuration);
-            SemanticsService.sendAnnouncement(
-              view,
-              errorMessage,
-              directionality,
-              assertiveness: Assertiveness.assertive,
-            );
+            try {
+              await SemanticsService.sendAnnouncement(
+                view,
+                errorMessage,
+                directionality,
+                assertiveness: Assertiveness.assertive,
+              );
+            } catch (exception, stack) {
+              FlutterError.reportError(
+                FlutterErrorDetails(
+                  exception: exception,
+                  stack: stack,
+                  library: 'widgets library',
+                  context: ErrorDescription('while sending semantics announcement'),
+                ),
+              );
+            }
           }),
         );
       } else {
@@ -406,7 +433,16 @@ class FormState extends State<Form> {
           errorMessage,
           directionality,
           assertiveness: Assertiveness.assertive,
-        );
+        ).catchError((Object exception, StackTrace stack) {
+          FlutterError.reportError(
+            FlutterErrorDetails(
+              exception: exception,
+              stack: stack,
+              library: 'widgets library',
+              context: ErrorDescription('while sending semantics announcement'),
+            ),
+          );
+        });
       }
     }
 
@@ -415,9 +451,7 @@ class FormState extends State<Form> {
 }
 
 class _FormScope extends InheritedWidget {
-  const _FormScope({required super.child, required FormState formState, required int generation})
-    : _formState = formState,
-      _generation = generation;
+  const _FormScope({required super.child, required this._formState, required this._generation});
 
   final FormState _formState;
 
@@ -535,7 +569,7 @@ class FormField<T> extends StatefulWidget {
   /// value.
   ///
   /// Alternating between error and normal state can cause the height of the
-  /// [TextFormField] to change if no other subtext decoration is set on the
+  /// [TextFormField] to change if no other supporting text decoration is set on the
   /// field. To create a field whose height is fixed regardless of whether or
   /// not an error is displayed, either wrap the  [TextFormField] in a fixed
   /// height parent like [SizedBox], or set the [InputDecoration.helperText]
@@ -599,6 +633,10 @@ class FormField<T> extends StatefulWidget {
 
 /// The current state of a [FormField]. Passed to the [FormFieldBuilder] method
 /// for use in constructing the form field's widget.
+///
+/// Subclasses whose [FormField.builder] returns a sliver can override
+/// [wrapWithSemantics], [wrapWithFocus], and [focusIncludesSemantics] to
+/// replace the default render-box wrappers with sliver-compatible ones.
 class FormFieldState<T> extends State<FormField<T>> with RestorationMixin {
   late T? _value = widget.initialValue;
   // Marking it as late, so it can be registered
@@ -649,10 +687,25 @@ class FormFieldState<T> extends State<FormField<T>> with RestorationMixin {
   void reset() {
     setState(() {
       _value = widget.initialValue;
-      _hasInteractedByUser.value = false;
-      _errorText.value = null;
+      _clearErrorInternal();
     });
     widget.onReset?.call();
+    Form.maybeOf(context)?._fieldDidChange();
+  }
+
+  /// Clears any visible validation error for this field without resetting the field's value.
+  ///
+  /// This sets [errorText] to null and [hasInteractedByUser] to false.
+  ///
+  /// If [AutovalidateMode.always] is used, the error may reappear immediately
+  /// because the field will trigger a new validation cycle during the next build.
+  /// See also:
+  ///
+  ///  * [FormState.clearError], which clears errors across all fields in the form.
+  void clearError() {
+    setState(() {
+      _clearErrorInternal();
+    });
     Form.maybeOf(context)?._fieldDidChange();
   }
 
@@ -669,6 +722,11 @@ class FormFieldState<T> extends State<FormField<T>> with RestorationMixin {
       _validate();
     });
     return !hasError;
+  }
+
+  void _clearErrorInternal() {
+    _errorText.value = null;
+    _hasInteractedByUser.value = false;
   }
 
   void _validate() {
@@ -765,12 +823,85 @@ class FormFieldState<T> extends State<FormField<T>> with RestorationMixin {
     }
   }
 
+  @protected
   @override
   void dispose() {
     _errorText.dispose();
     _focusNode.dispose();
     _hasInteractedByUser.dispose();
     super.dispose();
+  }
+
+  /// The [SemanticsValidationResult] published by [wrapWithSemantics] for this
+  /// field's current state.
+  ///
+  /// See also:
+  ///
+  ///  * [wrapWithSemantics], which publishes this value on a [Semantics] node.
+  ///  * [hasError], which the default implementation reflects.
+  @protected
+  SemanticsValidationResult get semanticsValidationResult =>
+      hasError ? SemanticsValidationResult.invalid : SemanticsValidationResult.valid;
+
+  /// Whether [wrapWithFocus]'s [Focus] should add its own [Semantics] node.
+  ///
+  /// Subclasses whose [wrapWithSemantics] uses a sliver-typed semantics node
+  /// override this to `false`, since the box-typed semantics node added by
+  /// [Focus] would otherwise crash on a sliver child.
+  ///
+  /// See also:
+  ///
+  ///  * [wrapWithFocus], whose [Focus] node this flag configures.
+  ///  * [Focus.includeSemantics], which receives this value.
+  @protected
+  bool get focusIncludesSemantics => true;
+
+  /// Wraps the result of [FormField.builder] with a [Semantics] node that
+  /// publishes the field's [SemanticsValidationResult].
+  ///
+  /// Subclasses whose builder returns a sliver override this to wrap with a
+  /// sliver-typed semantics node instead, since [Semantics] is a render-box
+  /// widget and would crash when given a sliver child.
+  ///
+  /// See also:
+  ///
+  ///  * [semanticsValidationResult], the value the default implementation
+  ///    publishes.
+  ///  * [wrapWithFocus], which wraps the result of this method when
+  ///    [AutovalidateMode.onUnfocus] validation is in effect.
+  @protected
+  Widget wrapWithSemantics(Widget child) {
+    return Semantics(validationResult: semanticsValidationResult, child: child);
+  }
+
+  /// Wraps [child] with the [Focus] node used to drive
+  /// [AutovalidateMode.onUnfocus] validation.
+  ///
+  /// Subclasses whose builder returns a sliver override [focusIncludesSemantics]
+  /// to disable [Focus]'s own [Semantics] wrapper, which is a render-box widget.
+  ///
+  /// See also:
+  ///
+  ///  * [focusIncludesSemantics], which controls whether the [Focus] node adds
+  ///    its own [Semantics] node.
+  ///  * [wrapWithSemantics], which wraps the result of [FormField.builder]
+  ///    before this method runs.
+  @protected
+  Widget wrapWithFocus(Widget child) {
+    return Focus(
+      canRequestFocus: false,
+      skipTraversal: true,
+      includeSemantics: focusIncludesSemantics,
+      onFocusChange: (bool value) {
+        if (!value) {
+          setState(() {
+            _validate();
+          });
+        }
+      },
+      focusNode: _focusNode,
+      child: child,
+    );
   }
 
   @protected
@@ -796,29 +927,12 @@ class FormFieldState<T> extends State<FormField<T>> with RestorationMixin {
 
     Form.maybeOf(context)?._register(this);
 
-    final Widget child = Semantics(
-      validationResult: hasError
-          ? SemanticsValidationResult.invalid
-          : SemanticsValidationResult.valid,
-      child: widget.builder(this),
-    );
+    final Widget child = wrapWithSemantics(widget.builder(this));
 
     if (Form.maybeOf(context)?.widget.autovalidateMode == AutovalidateMode.onUnfocus &&
             widget.autovalidateMode != AutovalidateMode.always ||
         widget.autovalidateMode == AutovalidateMode.onUnfocus) {
-      return Focus(
-        canRequestFocus: false,
-        skipTraversal: true,
-        onFocusChange: (bool value) {
-          if (!value) {
-            setState(() {
-              _validate();
-            });
-          }
-        },
-        focusNode: _focusNode,
-        child: child,
-      );
+      return wrapWithFocus(child);
     }
 
     return child;
@@ -845,7 +959,7 @@ enum AutovalidateMode {
   onUnfocus,
 
   /// Used to auto-validate [Form] and [FormField] after each user
-  /// interaction, only if the the field already has an error.
+  /// interaction, only if the field already has an error.
   ///
   /// This is useful for reducing unnecessary validation calls while
   /// still ensuring errors are re-checked when the user attempts to fix them.

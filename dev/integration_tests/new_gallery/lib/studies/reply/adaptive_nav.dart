@@ -559,8 +559,8 @@ class _MobileNavState extends State<_MobileNav> with TickerProviderStateMixin {
               child: FadeTransition(
                 opacity: _drawerCurve,
                 child: Container(
-                  height: MediaQuery.of(context).size.height,
-                  width: MediaQuery.of(context).size.width,
+                  height: MediaQuery.heightOf(context),
+                  width: MediaQuery.widthOf(context),
                   color: Theme.of(context).bottomSheetTheme.modalBackgroundColor,
                 ),
               ),
@@ -657,7 +657,7 @@ class _AnimatedBottomAppBar extends StatelessWidget {
 
         return SizeTransition(
           sizeFactor: bottomAppBarCurve,
-          axisAlignment: -1,
+          alignment: Alignment.topLeft,
           child: Padding(
             padding: const EdgeInsetsDirectional.only(top: 2),
             child: BottomAppBar(
@@ -693,9 +693,8 @@ class _AnimatedBottomAppBar extends StatelessWidget {
                                       navigationDestinations.firstWhere((_Destination destination) {
                                         return destination.type == selectedMailbox;
                                       }).textLabel,
-                                      style: Theme.of(
-                                        context,
-                                      ).textTheme.bodyLarge!.copyWith(color: ReplyColors.white50),
+                                      style: Theme.of(context).textTheme.bodyLarge!
+                                          .copyWith(color: ReplyColors.white50),
                                     ),
                                   ),
                           ),
@@ -1055,10 +1054,8 @@ class _ReplyFabState extends State<_ReplyFab> with SingleTickerProviderStateMixi
                             widthFactor: animation.value,
                             child: Text(
                               tooltip.toUpperCase(),
-                              style: Theme.of(context).textTheme.headlineSmall!.copyWith(
-                                fontSize: 16,
-                                color: theme.colorScheme.onSecondary,
-                              ),
+                              style: Theme.of(context).textTheme.headlineSmall!
+                                  .copyWith(fontSize: 16, color: theme.colorScheme.onSecondary),
                             ),
                           ),
                         ],
@@ -1084,9 +1081,8 @@ class _ReplyFabState extends State<_ReplyFab> with SingleTickerProviderStateMixi
                   key: const ValueKey<String>('ReplyFab'),
                   customBorder: circleFabBorder,
                   onTap: openContainer,
-                  child: SizedBox(
-                    height: _mobileFabDimension,
-                    width: _mobileFabDimension,
+                  child: SizedBox.square(
+                    dimension: _mobileFabDimension,
                     child: Center(child: fabSwitcher),
                   ),
                 ),

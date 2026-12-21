@@ -74,4 +74,6 @@ PipelineLibrary::GetPipelineUseCounts() const {
   return counts;
 }
 
+void PipelineLibrary::PerformEagerly(const PipelineDescriptor& descriptor) {}
+
 }  // namespace impeller

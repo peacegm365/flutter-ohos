@@ -59,20 +59,6 @@ void testMain() {
       expect(ui.PlatformDispatcher.instance.displays.length, greaterThan(0));
     });
 
-    test('high contrast in accessibilityFeatures has the correct value', () {
-      final mockHighContrast = MockHighContrastSupport();
-      HighContrastSupport.instance = mockHighContrast;
-
-      final dispatcher = EnginePlatformDispatcher();
-
-      expect(dispatcher.accessibilityFeatures.highContrast, isTrue);
-      mockHighContrast.isEnabled = false;
-      mockHighContrast.invokeListeners(mockHighContrast.isEnabled);
-      expect(dispatcher.accessibilityFeatures.highContrast, isFalse);
-
-      dispatcher.dispose();
-    });
-
     test('AppLifecycleState transitions through all states', () {
       final states = <ui.AppLifecycleState>[];
       void listener(ui.AppLifecycleState state) {
@@ -343,8 +329,7 @@ void testMain() {
       const expectedWordSpacing = 4.0;
       const expectedParagraphSpacing = 10.0;
 
-      style.text =
-          'html *{ line-height: 2 !important; word-spacing: 4px !important; letter-spacing: 1px !important; margin-bottom: 10px !important; }';
+      style.text = 'html *{ line-height: 2 !important; word-spacing: 4px !important; letter-spacing: 1px !important; margin-bottom: 10px !important; }';
       root.append(style);
       await waitForResizeObserver();
       expect(root.contains(style), isTrue);
@@ -440,6 +425,32 @@ void testMain() {
       expect(root.contains(style), isFalse);
       expect(ui.PlatformDispatcher.instance.textScaleFactor, 1.0); // = 16px / 16px
       expect(ui.PlatformDispatcher.instance.lineHeightScaleFactorOverride, null);
+    });
+
+    test('does not detect override when initialized with browser zoom', () {
+      final DomElement root = domDocument.documentElement!;
+      final DomElement style = createDomHTMLStyleElement(null);
+
+      // Simulate a browser zoom of 1.25x (20px / 16px) by forcing a global font-size.
+      style.text = '*{ font-size: 20px !important; }';
+      root.append(style);
+
+      try {
+        // Create a new dispatcher while the zoom is active.
+        final testDispatcher = EnginePlatformDispatcher();
+
+        // It should have textScaleFactor of 1.25.
+        expect(testDispatcher.textScaleFactor, 1.25);
+
+        // It should NOT have a line-height override because we measured the
+        // baseline while the zoom was already active.
+        expect(testDispatcher.lineHeightScaleFactorOverride, null);
+
+        // Clean up the test dispatcher to stop its observer and remove its element.
+        testDispatcher.dispose();
+      } finally {
+        style.remove();
+      }
     });
 
     test('disposes all its views', () {
@@ -540,14 +551,24 @@ void testMain() {
       });
     });
 
-    test('adds the accesibility placeholder', () {
-      expect(dispatcher.accessibilityPlaceholder.isConnected, isTrue);
-      expect(domDocument.body!.children.first, dispatcher.accessibilityPlaceholder);
-    });
+    test('adds the accessibility placeholder', () {
+      final DomElement placeholder = domDocument.querySelector('flt-semantics-placeholder')!;
+      expect(placeholder.isConnected, isTrue);
 
-    test('removes the accesibility placeholder', () {
-      dispatcher.dispose();
-      expect(dispatcher.accessibilityPlaceholder.isConnected, isFalse);
+      // Where it goes depends on the form factor. The mobile placeholder fills
+      // its view, so it has to live inside that view or it would swallow taps
+      // meant for the HTML around an embedded app. The desktop one is 1x1 and
+      // parked offscreen, and has to stay in the page so it remains the first
+      // tab stop. See https://github.com/flutter/flutter/issues/152838
+      if (isMobile) {
+        final DomElement rootElement =
+            EnginePlatformDispatcher.instance.implicitView!.dom.rootElement;
+        expect(placeholder.parent, rootElement);
+        expect(rootElement.children.first, placeholder);
+      } else {
+        expect(placeholder.parent, domDocument.body);
+        expect(domDocument.body!.children.first, placeholder);
+      }
     });
 
     test('accessibility placeholder label can be updated', () {
@@ -579,6 +600,90 @@ void testMain() {
       await drawFrameCalled.future;
       expect(beginFrameCalled, true);
       expect(drawFrameCalled.isCompleted, true);
+    });
+
+    group('Media query values', () {
+      late EnginePlatformDispatcher dispatcher;
+
+      setUp(() {
+        dispatcher = EnginePlatformDispatcher();
+      });
+
+      tearDown(() {
+        dispatcher.dispose();
+      });
+
+      test('high contrast in accessibilityFeatures has the correct value', () {
+        const String mediaQuery = MediaQueryManager.FORCED_COLORS;
+
+        mediaQueries.debugTriggerListener(
+          mediaQuery,
+          event: createDomMediaQueryListEvent('change', {'media': mediaQuery, 'matches': false}),
+        );
+
+        expect(dispatcher.accessibilityFeatures.highContrast, isFalse);
+
+        mediaQueries.debugTriggerListener(
+          mediaQuery,
+          event: createDomMediaQueryListEvent('change', {'media': mediaQuery, 'matches': true}),
+        );
+
+        expect(dispatcher.accessibilityFeatures.highContrast, isTrue);
+      });
+
+      test('configuration.platformBrightness (dark mode) has the correct value', () {
+        const String mediaQuery = MediaQueryManager.DARK_MODE;
+
+        mediaQueries.debugTriggerListener(
+          mediaQuery,
+          event: createDomMediaQueryListEvent('change', {'media': mediaQuery, 'matches': false}),
+        );
+
+        expect(dispatcher.configuration.platformBrightness, ui.Brightness.light);
+
+        mediaQueries.debugTriggerListener(
+          mediaQuery,
+          event: createDomMediaQueryListEvent('change', {'media': mediaQuery, 'matches': true}),
+        );
+
+        expect(dispatcher.configuration.platformBrightness, ui.Brightness.dark);
+      });
+
+      test('reduced motion (disable animations) has the correct value', () {
+        const String mediaQuery = MediaQueryManager.REDUCED_MOTION;
+
+        mediaQueries.debugTriggerListener(
+          mediaQuery,
+          event: createDomMediaQueryListEvent('change', {'media': mediaQuery, 'matches': false}),
+        );
+
+        expect(
+          dispatcher.accessibilityFeatures.reduceMotion,
+          isFalse,
+          reason: 'reduceMotion is wrong',
+        );
+        expect(
+          dispatcher.accessibilityFeatures.disableAnimations,
+          isFalse,
+          reason: 'disableAnimations is wrong',
+        );
+
+        mediaQueries.debugTriggerListener(
+          mediaQuery,
+          event: createDomMediaQueryListEvent('change', {'media': mediaQuery, 'matches': true}),
+        );
+
+        expect(
+          dispatcher.accessibilityFeatures.reduceMotion,
+          isTrue,
+          reason: 'reduceMotion is wrong',
+        );
+        expect(
+          dispatcher.accessibilityFeatures.disableAnimations,
+          isTrue,
+          reason: 'disableAnimations is wrong',
+        );
+      });
     });
 
     group('NavigationTarget', () {
@@ -616,6 +721,25 @@ void testMain() {
           ui.Locale('en'),
           ui.Locale.fromSubtags(languageCode: 'ar', scriptCode: 'Arab', countryCode: 'SA'),
           ui.Locale.fromSubtags(languageCode: 'zh', scriptCode: 'Hant', countryCode: 'HK'),
+          ui.Locale('de', 'DE'),
+        ]);
+      });
+
+      test('skips invalid tags such as en-US@posix and falls back to default locale', () {
+        // Chromium on Linux with LANG unset can report en-US@posix, which
+        // Intl.Locale rejects. The parse path must not throw during bootstrap.
+        EnginePlatformDispatcher.debugOverrideBrowserLanguages(['en-US@posix']);
+        addTearDown(() => EnginePlatformDispatcher.debugOverrideBrowserLanguages(null));
+
+        expect(EnginePlatformDispatcher.parseBrowserLanguages(), const [ui.Locale('en', 'US')]);
+      });
+
+      test('keeps valid locales when some browser language tags are invalid', () {
+        EnginePlatformDispatcher.debugOverrideBrowserLanguages(['en-US@posix', 'fr-FR', 'de-DE']);
+        addTearDown(() => EnginePlatformDispatcher.debugOverrideBrowserLanguages(null));
+
+        expect(EnginePlatformDispatcher.parseBrowserLanguages(), const [
+          ui.Locale('fr', 'FR'),
           ui.Locale('de', 'DE'),
         ]);
       });
@@ -803,31 +927,6 @@ void testMain() {
       });
     });
   }, skip: ui_web.browser.isFirefox);
-}
-
-class MockHighContrastSupport implements HighContrastSupport {
-  bool isEnabled = true;
-
-  final List<HighContrastListener> _listeners = <HighContrastListener>[];
-
-  @override
-  bool get isHighContrastEnabled => isEnabled;
-
-  void invokeListeners(bool val) {
-    for (final HighContrastListener listener in _listeners) {
-      listener(val);
-    }
-  }
-
-  @override
-  void addListener(HighContrastListener listener) {
-    _listeners.add(listener);
-  }
-
-  @override
-  void removeListener(HighContrastListener listener) {
-    _listeners.remove(listener);
-  }
 }
 
 class MockAppLifecycleState extends AppLifecycleState {

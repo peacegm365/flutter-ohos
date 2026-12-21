@@ -6,11 +6,14 @@ import 'dart:ui';
 
 import 'package:collection/collection.dart';
 import 'package:flutter/foundation.dart';
-import 'package:flutter/material.dart';
 import 'package:flutter/services.dart';
+import 'package:flutter/widgets.dart';
 import 'package:flutter_test/flutter_test.dart';
 
+import 'button_tester.dart';
 import 'semantics_tester.dart';
+import 'test_page_tester.dart';
+import 'utils.dart';
 
 void main() {
   group(WidgetOrderTraversalPolicy, () {
@@ -440,32 +443,37 @@ void main() {
       addTearDown(testNode2.dispose);
 
       await tester.pumpWidget(
-        MaterialApp(
+        TestWidgetsApp(
           home: FocusTraversalGroup(
             policy: WidgetOrderTraversalPolicy(),
             child: Center(
               child: Builder(
                 builder: (BuildContext context) {
-                  return ElevatedButton(
+                  return TestButton(
                     key: key1,
                     focusNode: testNode1,
                     autofocus: true,
                     onPressed: () {
                       Navigator.of(context).push<void>(
-                        MaterialPageRoute<void>(
-                          builder: (BuildContext context) {
-                            return Center(
-                              child: ElevatedButton(
-                                key: key2,
-                                focusNode: testNode2,
-                                autofocus: true,
-                                onPressed: () {
-                                  Navigator.of(context).pop();
-                                },
-                                child: const Text('Go Back'),
-                              ),
-                            );
-                          },
+                        PageRouteBuilder<void>(
+                          pageBuilder:
+                              (
+                                BuildContext context,
+                                Animation<double> animation,
+                                Animation<double> secondaryAnimation,
+                              ) {
+                                return Center(
+                                  child: TestButton(
+                                    key: key2,
+                                    focusNode: testNode2,
+                                    autofocus: true,
+                                    onPressed: () {
+                                      Navigator.of(context).pop();
+                                    },
+                                    child: const Text('Go Back'),
+                                  ),
+                                );
+                              },
                         ),
                       );
                     },
@@ -564,16 +572,15 @@ void main() {
           child: FocusScope(
             child: Column(
               children: <Widget>[
-                Focus(focusNode: node1, child: const SizedBox(width: 100, height: 100)),
-                SizedBox(
-                  width: 100,
-                  height: 100,
+                Focus(focusNode: node1, child: const SizedBox.square(dimension: 100.0)),
+                SizedBox.square(
+                  dimension: 100.0,
                   child: Navigator(
                     pages: <Page<void>>[
-                      MaterialPage<void>(
+                      TestPage<void>(
                         child: Focus(
                           focusNode: node2,
-                          child: const SizedBox(width: 100, height: 100),
+                          child: const SizedBox.square(dimension: 100.0),
                         ),
                       ),
                     ],
@@ -1190,11 +1197,11 @@ void main() {
             child: Column(
               children: <Widget>[
                 FocusTraversalOrder(
-                  order: const NumericFocusOrder(2),
+                  order: const .numeric(2),
                   child: Focus(child: SizedBox(key: key1, width: 100, height: 100)),
                 ),
                 FocusTraversalOrder(
-                  order: const NumericFocusOrder(1),
+                  order: const .numeric(1),
                   child: Focus(child: SizedBox(key: key2, width: 100, height: 100)),
                 ),
               ],
@@ -1293,7 +1300,7 @@ void main() {
                 children: List<Widget>.generate(
                   nodeCount,
                   (int index) => FocusTraversalOrder(
-                    order: NumericFocusOrder(nodeCount - index.toDouble()),
+                    order: .numeric(nodeCount - index.toDouble()),
                     child: Focus(
                       focusNode: nodes[index],
                       child: const SizedBox(width: 10, height: 10),
@@ -1351,7 +1358,7 @@ void main() {
                 children: List<Widget>.generate(
                   nodeCount,
                   (int index) => FocusTraversalOrder(
-                    order: LexicalFocusOrder(keys[index]),
+                    order: .lexical(keys[index]),
                     child: Focus(
                       focusNode: nodes[index],
                       child: const SizedBox(width: 10, height: 10),
@@ -1407,27 +1414,27 @@ void main() {
                 child: Row(
                   children: <Widget>[
                     FocusTraversalOrder(
-                      order: const NumericFocusOrder(0),
+                      order: const .numeric(0),
                       child: FocusTraversalGroup(
                         policy: WidgetOrderTraversalPolicy(),
                         child: Row(
                           children: <Widget>[
                             FocusTraversalOrder(
-                              order: const NumericFocusOrder(9),
+                              order: const .numeric(9),
                               child: Focus(
                                 focusNode: nodes[9],
                                 child: const SizedBox(width: 10, height: 10),
                               ),
                             ),
                             FocusTraversalOrder(
-                              order: const NumericFocusOrder(8),
+                              order: const .numeric(8),
                               child: Focus(
                                 focusNode: nodes[8],
                                 child: const SizedBox(width: 10, height: 10),
                               ),
                             ),
                             FocusTraversalOrder(
-                              order: const NumericFocusOrder(7),
+                              order: const .numeric(7),
                               child: Focus(
                                 focusNode: nodes[7],
                                 child: const SizedBox(width: 10, height: 10),
@@ -1438,27 +1445,27 @@ void main() {
                       ),
                     ),
                     FocusTraversalOrder(
-                      order: const NumericFocusOrder(1),
+                      order: const .numeric(1),
                       child: FocusTraversalGroup(
                         policy: OrderedTraversalPolicy(secondary: WidgetOrderTraversalPolicy()),
                         child: Row(
                           children: <Widget>[
                             FocusTraversalOrder(
-                              order: const NumericFocusOrder(4),
+                              order: const .numeric(4),
                               child: Focus(
                                 focusNode: nodes[4],
                                 child: const SizedBox(width: 10, height: 10),
                               ),
                             ),
                             FocusTraversalOrder(
-                              order: const NumericFocusOrder(5),
+                              order: const .numeric(5),
                               child: Focus(
                                 focusNode: nodes[5],
                                 child: const SizedBox(width: 10, height: 10),
                               ),
                             ),
                             FocusTraversalOrder(
-                              order: const NumericFocusOrder(6),
+                              order: const .numeric(6),
                               child: Focus(
                                 focusNode: nodes[6],
                                 child: const SizedBox(width: 10, height: 10),
@@ -1469,34 +1476,34 @@ void main() {
                       ),
                     ),
                     FocusTraversalOrder(
-                      order: const NumericFocusOrder(2),
+                      order: const .numeric(2),
                       child: FocusTraversalGroup(
                         policy: OrderedTraversalPolicy(secondary: WidgetOrderTraversalPolicy()),
                         child: Row(
                           children: <Widget>[
                             FocusTraversalOrder(
-                              order: const LexicalFocusOrder('D'),
+                              order: const .lexical('D'),
                               child: Focus(
                                 focusNode: nodes[3],
                                 child: const SizedBox(width: 10, height: 10),
                               ),
                             ),
                             FocusTraversalOrder(
-                              order: const LexicalFocusOrder('C'),
+                              order: const .lexical('C'),
                               child: Focus(
                                 focusNode: nodes[2],
                                 child: const SizedBox(width: 10, height: 10),
                               ),
                             ),
                             FocusTraversalOrder(
-                              order: const LexicalFocusOrder('B'),
+                              order: const .lexical('B'),
                               child: Focus(
                                 focusNode: nodes[1],
                                 child: const SizedBox(width: 10, height: 10),
                               ),
                             ),
                             FocusTraversalOrder(
-                              order: const LexicalFocusOrder('A'),
+                              order: const .lexical('A'),
                               child: Focus(
                                 focusNode: nodes[0],
                                 child: const SizedBox(width: 10, height: 10),
@@ -1535,37 +1542,42 @@ void main() {
       addTearDown(testNode2.dispose);
 
       await tester.pumpWidget(
-        MaterialApp(
+        TestWidgetsApp(
           home: FocusTraversalGroup(
             policy: OrderedTraversalPolicy(secondary: WidgetOrderTraversalPolicy()),
             child: Center(
               child: Builder(
                 builder: (BuildContext context) {
                   return FocusTraversalOrder(
-                    order: const NumericFocusOrder(0),
-                    child: ElevatedButton(
+                    order: const .numeric(0),
+                    child: TestButton(
                       key: key1,
                       focusNode: testNode1,
                       autofocus: true,
                       onPressed: () {
                         Navigator.of(context).push<void>(
-                          MaterialPageRoute<void>(
-                            builder: (BuildContext context) {
-                              return Center(
-                                child: FocusTraversalOrder(
-                                  order: const NumericFocusOrder(0),
-                                  child: ElevatedButton(
-                                    key: key2,
-                                    focusNode: testNode2,
-                                    autofocus: true,
-                                    onPressed: () {
-                                      Navigator.of(context).pop();
-                                    },
-                                    child: const Text('Go Back'),
-                                  ),
-                                ),
-                              );
-                            },
+                          PageRouteBuilder<void>(
+                            pageBuilder:
+                                (
+                                  BuildContext context,
+                                  Animation<double> animation,
+                                  Animation<double> secondaryAnimation,
+                                ) {
+                                  return Center(
+                                    child: FocusTraversalOrder(
+                                      order: const .numeric(0),
+                                      child: TestButton(
+                                        key: key2,
+                                        focusNode: testNode2,
+                                        autofocus: true,
+                                        onPressed: () {
+                                          Navigator.of(context).pop();
+                                        },
+                                        child: const Text('Go Back'),
+                                      ),
+                                    ),
+                                  );
+                                },
                           ),
                         );
                       },
@@ -1794,7 +1806,7 @@ void main() {
     });
 
     testWidgets('Directional focus avoids hysteresis.', (WidgetTester tester) async {
-      var focus = List<bool?>.generate(6, (int _) => null);
+      List<bool?> focus = _createFocusTracker(6);
       final nodes = List<FocusNode>.generate(
         6,
         (int index) => FocusNode(debugLabel: 'Node $index'),
@@ -1847,7 +1859,7 @@ void main() {
       );
 
       void clear() {
-        focus = List<bool?>.generate(focus.length, (int _) => null);
+        focus = _createFocusTracker(focus.length);
       }
 
       final FocusNode scope = nodes[0].enclosingScope!;
@@ -1911,12 +1923,106 @@ void main() {
       clear();
     });
 
+    // Regression test for https://github.com/flutter/flutter/issues/85941.
+    testWidgets('Directional focus history is cleared on explicit focus request', (
+      WidgetTester tester,
+    ) async {
+      List<bool?> focus = _createFocusTracker(5);
+      final nodes = List<FocusNode>.generate(
+        5,
+        (int index) => FocusNode(debugLabel: 'Node $index'),
+      );
+      addTearDown(() {
+        for (final node in nodes) {
+          node.dispose();
+        }
+      });
+
+      Widget makeFocus(int index) {
+        return Focus(
+          debugLabel: '[$index]',
+          focusNode: nodes[index],
+          onFocusChange: (bool isFocused) => focus[index] = isFocused,
+          child: const SizedBox(width: 100, height: 100),
+        );
+      }
+
+      await tester.pumpWidget(
+        Directionality(
+          textDirection: TextDirection.ltr,
+          child: FocusTraversalGroup(
+            policy: WidgetOrderTraversalPolicy(),
+            child: FocusScope(
+              debugLabel: 'Scope',
+              child: Column(
+                children: <Widget>[
+                  makeFocus(0),
+                  makeFocus(1),
+                  makeFocus(2),
+                  makeFocus(3),
+                  makeFocus(4),
+                ],
+              ),
+            ),
+          ),
+        ),
+      );
+
+      void clear() {
+        focus = _createFocusTracker(focus.length);
+      }
+
+      final FocusNode scope = nodes[0].enclosingScope!;
+      nodes[0].requestFocus();
+      await tester.pump();
+      clear();
+
+      // Move down three times.
+      expect(scope.focusInDirection(TraversalDirection.down), isTrue);
+      await tester.pump();
+      expect(focus, orderedEquals(<bool?>[false, true, null, null, null]));
+      clear();
+
+      expect(scope.focusInDirection(TraversalDirection.down), isTrue);
+      await tester.pump();
+      expect(focus, orderedEquals(<bool?>[null, false, true, null, null]));
+      clear();
+
+      expect(scope.focusInDirection(TraversalDirection.down), isTrue);
+      await tester.pump();
+      expect(focus, orderedEquals(<bool?>[null, null, false, true, null]));
+      clear();
+
+      // Shift focus externally back to [1].
+      nodes[1].requestFocus();
+      await tester.pump();
+      expect(focus, orderedEquals(<bool?>[null, true, null, false, null]));
+      clear();
+
+      // Move down once.
+      expect(scope.focusInDirection(TraversalDirection.down), isTrue);
+      await tester.pump();
+      expect(focus, orderedEquals(<bool?>[null, false, true, null, null]));
+      clear();
+
+      // Move up twice.
+      expect(scope.focusInDirection(TraversalDirection.up), isTrue);
+      await tester.pump();
+      expect(focus, orderedEquals(<bool?>[null, true, false, null, null]));
+      clear();
+
+      expect(scope.focusInDirection(TraversalDirection.up), isTrue);
+      await tester.pump();
+      expect(focus, orderedEquals(<bool?>[true, false, null, null, null]));
+      clear();
+    });
+
     testWidgets('Directional prefers the closest node even on irregular grids', (
       WidgetTester tester,
     ) async {
       const cols = 3;
       const rows = 3;
-      var focus = List<bool?>.generate(rows * cols, (int _) => null);
+      List<bool?> focus = _createFocusTracker(rows * cols);
       final nodes = List<FocusNode>.generate(
         rows * cols,
         (int index) => FocusNode(debugLabel: 'Node $index'),
@@ -1937,7 +2043,7 @@ void main() {
             // checks for the closest node.
             width: index == 3 ? 150 : 100,
             height: index == 1 ? 150 : 100,
-            color: Colors.primaries[index],
+            color: getTestColor(index),
             child: Text('[$row, $col]'),
           ),
         );
@@ -1978,7 +2084,7 @@ void main() {
       );
 
       void clear() {
-        focus = List<bool?>.generate(focus.length, (int _) => null);
+        focus = _createFocusTracker(focus.length);
       }
 
       final FocusNode scope = nodes[0].enclosingScope!;
@@ -2049,7 +2155,7 @@ void main() {
       WidgetTester tester,
     ) async {
       const rows = 4;
-      var focus = List<bool?>.generate(rows, (int _) => null);
+      List<bool?> focus = _createFocusTracker(rows);
       final nodes = List<FocusNode>.generate(
         rows,
         (int index) => FocusNode(debugLabel: 'Node $index'),
@@ -2069,7 +2175,7 @@ void main() {
             child: Container(
               width: row == 1 ? 150 : 100,
               height: 100,
-              color: Colors.primaries[row],
+              color: getTestColor(row),
               child: Text('[$row]'),
             ),
           ),
@@ -2103,7 +2209,7 @@ void main() {
       );
 
       void clear() {
-        focus = List<bool?>.generate(focus.length, (int _) => null);
+        focus = _createFocusTracker(focus.length);
       }
 
       final FocusNode scope = nodes[0].enclosingScope!;
@@ -2140,7 +2246,7 @@ void main() {
       WidgetTester tester,
     ) async {
       const cols = 4;
-      var focus = List<bool?>.generate(cols, (int _) => null);
+      List<bool?> focus = _createFocusTracker(cols);
       final nodes = List<FocusNode>.generate(
         cols,
         (int index) => FocusNode(debugLabel: 'Node $index'),
@@ -2160,7 +2266,7 @@ void main() {
             child: Container(
               width: 100,
               height: col == 1 ? 150 : 100,
-              color: Colors.primaries[col],
+              color: getTestColor(col),
               child: Text('[$col]'),
             ),
           ),
@@ -2194,7 +2300,7 @@ void main() {
       );
 
       void clear() {
-        focus = List<bool?>.generate(focus.length, (int _) => null);
+        focus = _createFocusTracker(focus.length);
       }
 
       final FocusNode scope = nodes[0].enclosingScope!;
@@ -2363,47 +2469,42 @@ void main() {
         final GlobalKey lowerRightKey = GlobalKey(debugLabel: 'lowerRightKey');
 
         await tester.pumpWidget(
-          WidgetsApp(
-            color: const Color(0xFFFFFFFF),
-            onGenerateRoute: (RouteSettings settings) {
-              return TestRoute(
-                child: Directionality(
-                  textDirection: TextDirection.ltr,
-                  child: FocusScope(
-                    debugLabel: 'scope',
-                    child: Column(
+          TestWidgetsApp(
+            home: Directionality(
+              textDirection: TextDirection.ltr,
+              child: FocusScope(
+                debugLabel: 'scope',
+                child: Column(
+                  children: <Widget>[
+                    Row(
                       children: <Widget>[
-                        Row(
-                          children: <Widget>[
-                            Focus(
-                              autofocus: true,
-                              debugLabel: 'upperLeft',
-                              child: SizedBox(width: 100, height: 100, key: upperLeftKey),
-                            ),
-                            Focus(
-                              debugLabel: 'upperRight',
-                              child: SizedBox(width: 100, height: 100, key: upperRightKey),
-                            ),
-                          ],
+                        Focus(
+                          autofocus: true,
+                          debugLabel: 'upperLeft',
+                          child: SizedBox(width: 100, height: 100, key: upperLeftKey),
                         ),
-                        Row(
-                          children: <Widget>[
-                            Focus(
-                              debugLabel: 'lowerLeft',
-                              child: SizedBox(width: 100, height: 100, key: lowerLeftKey),
-                            ),
-                            Focus(
-                              debugLabel: 'lowerRight',
-                              child: SizedBox(width: 100, height: 100, key: lowerRightKey),
-                            ),
-                          ],
+                        Focus(
+                          debugLabel: 'upperRight',
+                          child: SizedBox(width: 100, height: 100, key: upperRightKey),
                         ),
                       ],
                     ),
-                  ),
+                    Row(
+                      children: <Widget>[
+                        Focus(
+                          debugLabel: 'lowerLeft',
+                          child: SizedBox(width: 100, height: 100, key: lowerLeftKey),
+                        ),
+                        Focus(
+                          debugLabel: 'lowerRight',
+                          child: SizedBox(width: 100, height: 100, key: lowerRightKey),
+                        ),
+                      ],
+                    ),
+                  ],
                 ),
-              );
-            },
+              ),
+            ),
           ),
         );
 
@@ -2457,40 +2558,35 @@ void main() {
         final GlobalKey key3 = GlobalKey(debugLabel: 'key3');
 
         await tester.pumpWidget(
-          WidgetsApp(
-            color: const Color(0xFFFFFFFF),
-            onGenerateRoute: (RouteSettings settings) {
-              return TestRoute(
-                child: Directionality(
-                  textDirection: TextDirection.ltr,
-                  child: FocusScope(
-                    debugLabel: 'scope',
-                    child: Column(
+          TestWidgetsApp(
+            home: Directionality(
+              textDirection: TextDirection.ltr,
+              child: FocusScope(
+                debugLabel: 'scope',
+                child: Column(
+                  children: <Widget>[
+                    Row(
                       children: <Widget>[
-                        Row(
-                          children: <Widget>[
-                            Focus(
-                              autofocus: true,
-                              skipTraversal: true,
-                              debugLabel: '1',
-                              child: SizedBox(width: 100, height: 100, key: key1),
-                            ),
-                            Focus(
-                              debugLabel: '2',
-                              child: SizedBox(width: 100, height: 100, key: key2),
-                            ),
-                            Focus(
-                              debugLabel: '3',
-                              child: SizedBox(width: 100, height: 100, key: key3),
-                            ),
-                          ],
+                        Focus(
+                          autofocus: true,
+                          skipTraversal: true,
+                          debugLabel: '1',
+                          child: SizedBox(width: 100, height: 100, key: key1),
+                        ),
+                        Focus(
+                          debugLabel: '2',
+                          child: SizedBox(width: 100, height: 100, key: key2),
+                        ),
+                        Focus(
+                          debugLabel: '3',
+                          child: SizedBox(width: 100, height: 100, key: key3),
                         ),
                       ],
                     ),
-                  ),
+                  ],
                 ),
-              );
-            },
+              ),
+            ),
           ),
         );
 
@@ -2531,7 +2627,7 @@ void main() {
         addTearDown(controller.dispose);
 
         await tester.pumpWidget(
-          MaterialApp(
+          TestWidgetsApp(
             home: Column(
               children: <Widget>[
                 Focus(focusNode: topNode, child: Container(height: 100)),
@@ -2655,7 +2751,7 @@ void main() {
         addTearDown(controller.dispose);
 
         await tester.pumpWidget(
-          MaterialApp(
+          TestWidgetsApp(
             home: Row(
               children: <Widget>[
                 Focus(focusNode: leftNode, child: Container(width: 100)),
@@ -2800,12 +2896,12 @@ void main() {
         });
 
         await tester.pumpWidget(
-          MaterialApp(
+          TestWidgetsApp(
             home: Column(
               children: <Widget>[
                 Focus(
                   focusNode: stickyButtonNode,
-                  child: Container(height: cellHeight, color: Colors.blue),
+                  child: Container(height: cellHeight, color: const Color(0xFF0000FF)),
                 ),
                 Expanded(
                   child: ListView.separated(
@@ -2825,7 +2921,7 @@ void main() {
                               child: Container(
                                 width: cellHeight,
                                 height: cellHeight,
-                                color: Colors.primaries[rowIndex % Colors.primaries.length],
+                                color: getTestColor(rowIndex),
                               ),
                             );
                           },
@@ -2927,12 +3023,12 @@ void main() {
         });
 
         await tester.pumpWidget(
-          MaterialApp(
+          TestWidgetsApp(
             home: Row(
               children: <Widget>[
                 Focus(
                   focusNode: stickyButtonNode,
-                  child: Container(width: cellWidth, color: Colors.blue),
+                  child: Container(width: cellWidth, color: const Color(0xFF0000FF)),
                 ),
                 Expanded(
                   child: ListView.separated(
@@ -2952,7 +3048,7 @@ void main() {
                               child: Container(
                                 width: cellWidth,
                                 height: cellWidth,
-                                color: Colors.red,
+                                color: const Color(0xFFFF0000),
                               ),
                             );
                           },
@@ -3013,180 +3109,172 @@ void main() {
       variant: KeySimulatorTransitModeVariant.all(),
     );
 
-    testWidgets(
-      'Arrow focus traversal actions can be re-enabled for text fields.',
-      (WidgetTester tester) async {
-        final GlobalKey upperLeftKey = GlobalKey(debugLabel: 'upperLeftKey');
-        final GlobalKey upperRightKey = GlobalKey(debugLabel: 'upperRightKey');
-        final GlobalKey lowerLeftKey = GlobalKey(debugLabel: 'lowerLeftKey');
-        final GlobalKey lowerRightKey = GlobalKey(debugLabel: 'lowerRightKey');
+    testWidgets('Arrow focus traversal actions can be re-enabled for text fields.', (
+      WidgetTester tester,
+    ) async {
+      final GlobalKey upperLeftKey = GlobalKey(debugLabel: 'upperLeftKey');
+      final GlobalKey upperRightKey = GlobalKey(debugLabel: 'upperRightKey');
+      final GlobalKey lowerLeftKey = GlobalKey(debugLabel: 'lowerLeftKey');
+      final GlobalKey lowerRightKey = GlobalKey(debugLabel: 'lowerRightKey');
 
-        final controller1 = TextEditingController();
-        addTearDown(controller1.dispose);
-        final controller2 = TextEditingController();
-        addTearDown(controller2.dispose);
-        final controller3 = TextEditingController();
-        addTearDown(controller3.dispose);
-        final controller4 = TextEditingController();
-        addTearDown(controller4.dispose);
+      final controller1 = TextEditingController();
+      addTearDown(controller1.dispose);
+      final controller2 = TextEditingController();
+      addTearDown(controller2.dispose);
+      final controller3 = TextEditingController();
+      addTearDown(controller3.dispose);
+      final controller4 = TextEditingController();
+      addTearDown(controller4.dispose);
 
-        final focusNodeUpperLeft = FocusNode(debugLabel: 'upperLeft');
-        addTearDown(focusNodeUpperLeft.dispose);
-        final focusNodeUpperRight = FocusNode(debugLabel: 'upperRight');
-        addTearDown(focusNodeUpperRight.dispose);
-        final focusNodeLowerLeft = FocusNode(debugLabel: 'lowerLeft');
-        addTearDown(focusNodeLowerLeft.dispose);
-        final focusNodeLowerRight = FocusNode(debugLabel: 'lowerRight');
-        addTearDown(focusNodeLowerRight.dispose);
+      final focusNodeUpperLeft = FocusNode(debugLabel: 'upperLeft');
+      addTearDown(focusNodeUpperLeft.dispose);
+      final focusNodeUpperRight = FocusNode(debugLabel: 'upperRight');
+      addTearDown(focusNodeUpperRight.dispose);
+      final focusNodeLowerLeft = FocusNode(debugLabel: 'lowerLeft');
+      addTearDown(focusNodeLowerLeft.dispose);
+      final focusNodeLowerRight = FocusNode(debugLabel: 'lowerRight');
+      addTearDown(focusNodeLowerRight.dispose);
 
-        Widget generatetestWidgets(bool ignoreTextFields) {
-          final shortcuts = <ShortcutActivator, Intent>{
-            const SingleActivator(LogicalKeyboardKey.arrowLeft): DirectionalFocusIntent(
-              TraversalDirection.left,
-              ignoreTextFields: ignoreTextFields,
-            ),
-            const SingleActivator(LogicalKeyboardKey.arrowRight): DirectionalFocusIntent(
-              TraversalDirection.right,
-              ignoreTextFields: ignoreTextFields,
-            ),
-            const SingleActivator(LogicalKeyboardKey.arrowDown): DirectionalFocusIntent(
-              TraversalDirection.down,
-              ignoreTextFields: ignoreTextFields,
-            ),
-            const SingleActivator(LogicalKeyboardKey.arrowUp): DirectionalFocusIntent(
-              TraversalDirection.up,
-              ignoreTextFields: ignoreTextFields,
-            ),
-          };
+      Widget generateTestWidgets(bool ignoreTextFields) {
+        final shortcuts = <ShortcutActivator, Intent>{
+          const SingleActivator(LogicalKeyboardKey.arrowLeft): DirectionalFocusIntent(
+            TraversalDirection.left,
+            ignoreTextFields: ignoreTextFields,
+          ),
+          const SingleActivator(LogicalKeyboardKey.arrowRight): DirectionalFocusIntent(
+            TraversalDirection.right,
+            ignoreTextFields: ignoreTextFields,
+          ),
+          const SingleActivator(LogicalKeyboardKey.arrowDown): DirectionalFocusIntent(
+            TraversalDirection.down,
+            ignoreTextFields: ignoreTextFields,
+          ),
+          const SingleActivator(LogicalKeyboardKey.arrowUp): DirectionalFocusIntent(
+            TraversalDirection.up,
+            ignoreTextFields: ignoreTextFields,
+          ),
+        };
 
-          return MaterialApp(
-            home: Shortcuts(
-              shortcuts: shortcuts,
-              child: FocusScope(
-                debugLabel: 'scope',
-                child: Column(
-                  children: <Widget>[
-                    Row(
-                      children: <Widget>[
-                        SizedBox(
-                          width: 100,
-                          height: 100,
-                          child: EditableText(
-                            autofocus: true,
-                            key: upperLeftKey,
-                            controller: controller1,
-                            focusNode: focusNodeUpperLeft,
-                            cursorColor: const Color(0xffffffff),
-                            backgroundCursorColor: const Color(0xff808080),
-                            style: const TextStyle(),
-                          ),
+        return TestWidgetsApp(
+          home: Shortcuts(
+            shortcuts: shortcuts,
+            child: FocusScope(
+              debugLabel: 'scope',
+              child: Column(
+                children: <Widget>[
+                  Row(
+                    children: <Widget>[
+                      SizedBox.square(
+                        dimension: 100.0,
+                        child: EditableText(
+                          autofocus: true,
+                          key: upperLeftKey,
+                          controller: controller1,
+                          focusNode: focusNodeUpperLeft,
+                          cursorColor: const Color(0xffffffff),
+                          backgroundCursorColor: const Color(0xff808080),
+                          style: const TextStyle(),
                         ),
-                        SizedBox(
-                          width: 100,
-                          height: 100,
-                          child: EditableText(
-                            key: upperRightKey,
-                            controller: controller2,
-                            focusNode: focusNodeUpperRight,
-                            cursorColor: const Color(0xffffffff),
-                            backgroundCursorColor: const Color(0xff808080),
-                            style: const TextStyle(),
-                          ),
+                      ),
+                      SizedBox.square(
+                        dimension: 100.0,
+                        child: EditableText(
+                          key: upperRightKey,
+                          controller: controller2,
+                          focusNode: focusNodeUpperRight,
+                          cursorColor: const Color(0xffffffff),
+                          backgroundCursorColor: const Color(0xff808080),
+                          style: const TextStyle(),
                         ),
-                      ],
-                    ),
-                    Row(
-                      children: <Widget>[
-                        SizedBox(
-                          width: 100,
-                          height: 100,
-                          child: EditableText(
-                            key: lowerLeftKey,
-                            controller: controller3,
-                            focusNode: focusNodeLowerLeft,
-                            cursorColor: const Color(0xffffffff),
-                            backgroundCursorColor: const Color(0xff808080),
-                            style: const TextStyle(),
-                          ),
+                      ),
+                    ],
+                  ),
+                  Row(
+                    children: <Widget>[
+                      SizedBox.square(
+                        dimension: 100.0,
+                        child: EditableText(
+                          key: lowerLeftKey,
+                          controller: controller3,
+                          focusNode: focusNodeLowerLeft,
+                          cursorColor: const Color(0xffffffff),
+                          backgroundCursorColor: const Color(0xff808080),
+                          style: const TextStyle(),
                         ),
-                        SizedBox(
-                          width: 100,
-                          height: 100,
-                          child: EditableText(
-                            key: lowerRightKey,
-                            controller: controller4,
-                            focusNode: focusNodeLowerRight,
-                            cursorColor: const Color(0xffffffff),
-                            backgroundCursorColor: const Color(0xff808080),
-                            style: const TextStyle(),
-                          ),
+                      ),
+                      SizedBox.square(
+                        dimension: 100.0,
+                        child: EditableText(
+                          key: lowerRightKey,
+                          controller: controller4,
+                          focusNode: focusNodeLowerRight,
+                          cursorColor: const Color(0xffffffff),
+                          backgroundCursorColor: const Color(0xff808080),
+                          style: const TextStyle(),
                         ),
-                      ],
-                    ),
-                  ],
-                ),
+                      ),
+                    ],
+                  ),
+                ],
               ),
             ),
-          );
-        }
+          ),
+        );
+      }
 
-        await tester.pumpWidget(generatetestWidgets(false));
+      await tester.pumpWidget(generateTestWidgets(false));
 
-        expect(focusNodeUpperLeft.hasPrimaryFocus, isTrue);
-        await tester.sendKeyEvent(LogicalKeyboardKey.arrowRight);
-        expect(focusNodeUpperRight.hasPrimaryFocus, isTrue);
-        await tester.sendKeyEvent(LogicalKeyboardKey.arrowDown);
-        expect(focusNodeLowerRight.hasPrimaryFocus, isTrue);
-        await tester.sendKeyEvent(LogicalKeyboardKey.arrowLeft);
-        expect(focusNodeLowerLeft.hasPrimaryFocus, isTrue);
-        await tester.sendKeyEvent(LogicalKeyboardKey.arrowUp);
-        expect(focusNodeUpperLeft.hasPrimaryFocus, isTrue);
+      expect(focusNodeUpperLeft.hasPrimaryFocus, isTrue);
+      await tester.sendKeyEvent(LogicalKeyboardKey.arrowRight);
+      expect(focusNodeUpperRight.hasPrimaryFocus, isTrue);
+      await tester.sendKeyEvent(LogicalKeyboardKey.arrowDown);
+      expect(focusNodeLowerRight.hasPrimaryFocus, isTrue);
+      await tester.sendKeyEvent(LogicalKeyboardKey.arrowLeft);
+      expect(focusNodeLowerLeft.hasPrimaryFocus, isTrue);
+      await tester.sendKeyEvent(LogicalKeyboardKey.arrowUp);
+      expect(focusNodeUpperLeft.hasPrimaryFocus, isTrue);
 
-        await tester.pumpWidget(generatetestWidgets(true));
+      await tester.pumpWidget(generateTestWidgets(true));
 
-        expect(focusNodeUpperLeft.hasPrimaryFocus, isTrue);
-        await tester.sendKeyEvent(LogicalKeyboardKey.arrowRight);
-        expect(focusNodeUpperRight.hasPrimaryFocus, isFalse);
-        expect(focusNodeUpperLeft.hasPrimaryFocus, isTrue);
-        await tester.sendKeyEvent(LogicalKeyboardKey.arrowDown);
-        expect(focusNodeLowerRight.hasPrimaryFocus, isFalse);
-        expect(focusNodeUpperLeft.hasPrimaryFocus, isTrue);
-        await tester.sendKeyEvent(LogicalKeyboardKey.arrowLeft);
-        expect(focusNodeLowerLeft.hasPrimaryFocus, isFalse);
-        expect(focusNodeUpperLeft.hasPrimaryFocus, isTrue);
-        await tester.sendKeyEvent(LogicalKeyboardKey.arrowUp);
-        expect(focusNodeUpperLeft.hasPrimaryFocus, isTrue);
-      },
-      variant: KeySimulatorTransitModeVariant.all(),
-    );
+      expect(focusNodeUpperLeft.hasPrimaryFocus, isTrue);
+      await tester.sendKeyEvent(LogicalKeyboardKey.arrowRight);
+      expect(focusNodeUpperRight.hasPrimaryFocus, isFalse);
+      expect(focusNodeUpperLeft.hasPrimaryFocus, isTrue);
+      await tester.sendKeyEvent(LogicalKeyboardKey.arrowDown);
+      expect(focusNodeLowerRight.hasPrimaryFocus, isFalse);
+      expect(focusNodeUpperLeft.hasPrimaryFocus, isTrue);
+      await tester.sendKeyEvent(LogicalKeyboardKey.arrowLeft);
+      expect(focusNodeLowerLeft.hasPrimaryFocus, isFalse);
+      expect(focusNodeUpperLeft.hasPrimaryFocus, isTrue);
+      await tester.sendKeyEvent(LogicalKeyboardKey.arrowUp);
+      expect(focusNodeUpperLeft.hasPrimaryFocus, isTrue);
+    }, variant: KeySimulatorTransitModeVariant.all());
 
-    testWidgets(
-      'Focus traversal does not break when no focusable is available on a MaterialApp',
-      (WidgetTester tester) async {
-        final events = <Object>[];
+    testWidgets('Focus traversal does not break when no focusable is available on a WidgetsApp', (
+      WidgetTester tester,
+    ) async {
+      final events = <Object>[];
 
-        await tester.pumpWidget(MaterialApp(home: Container()));
+      await tester.pumpWidget(TestWidgetsApp(home: Container()));
 
-        HardwareKeyboard.instance.addHandler((KeyEvent event) {
-          events.add(event);
-          return true;
-        });
+      HardwareKeyboard.instance.addHandler((KeyEvent event) {
+        events.add(event);
+        return true;
+      });
 
-        await tester.idle();
-        await tester.sendKeyEvent(LogicalKeyboardKey.arrowRight);
-        await tester.idle();
+      await tester.idle();
+      await tester.sendKeyEvent(LogicalKeyboardKey.arrowRight);
+      await tester.idle();
 
-        expect(events.length, 2);
-      },
-      variant: KeySimulatorTransitModeVariant.all(),
-    );
+      expect(events.length, 2);
+    }, variant: KeySimulatorTransitModeVariant.all());
 
     testWidgets('Focus traversal does not throw when no focusable is available in a group', (
       WidgetTester tester,
     ) async {
       await tester.pumpWidget(
-        const MaterialApp(
-          home: Scaffold(body: ListTile(title: Text('title'))),
+        const TestWidgetsApp(
+          home: SizedBox.expand(child: Center(child: Text('title'))),
         ),
       );
       final FocusNode? initialFocus = primaryFocus;
@@ -3195,41 +3283,24 @@ void main() {
       expect(primaryFocus, equals(initialFocus));
     });
 
-    testWidgets(
-      'Focus traversal does not break when no focusable is available on a WidgetsApp',
-      (WidgetTester tester) async {
-        final events = <KeyEvent>[];
+    testWidgets('Focus traversal does not break when no focusable is available on a WidgetsApp', (
+      WidgetTester tester,
+    ) async {
+      final events = <KeyEvent>[];
 
-        await tester.pumpWidget(
-          WidgetsApp(
-            color: Colors.white,
-            onGenerateRoute: (RouteSettings settings) => PageRouteBuilder<void>(
-              settings: settings,
-              pageBuilder:
-                  (
-                    BuildContext context,
-                    Animation<double> animation1,
-                    Animation<double> animation2,
-                  ) {
-                    return const Placeholder();
-                  },
-            ),
-          ),
-        );
+      await tester.pumpWidget(const TestWidgetsApp(home: Placeholder()));
 
-        HardwareKeyboard.instance.addHandler((KeyEvent event) {
-          events.add(event);
-          return true;
-        });
+      HardwareKeyboard.instance.addHandler((KeyEvent event) {
+        events.add(event);
+        return true;
+      });
 
-        await tester.idle();
-        await tester.sendKeyEvent(LogicalKeyboardKey.arrowRight);
-        await tester.idle();
+      await tester.idle();
+      await tester.sendKeyEvent(LogicalKeyboardKey.arrowRight);
+      await tester.idle();
 
-        expect(events.length, 2);
-      },
-      variant: KeySimulatorTransitModeVariant.all(),
-    );
+      expect(events.length, 2);
+    }, variant: KeySimulatorTransitModeVariant.all());
 
     testWidgets('Custom requestFocusCallback gets called on focusInDirection up/down/left/right.', (
       WidgetTester tester,
@@ -3396,6 +3467,40 @@ void main() {
         const TypeMatcher<SkipAllButFirstAndLastPolicy>(),
       );
     });
+
+    testWidgets(
+      'Group parentNode attaches the group to the given node instead of the enclosing scope.',
+      (WidgetTester tester) async {
+        final parentNode = FocusScopeNode(debugLabel: 'parent');
+        addTearDown(parentNode.dispose);
+        final childNode = FocusNode(debugLabel: 'child');
+        addTearDown(childNode.dispose);
+        final GlobalKey key = GlobalKey();
+
+        await tester.pumpWidget(
+          FocusScope.withExternalFocusNode(
+            focusScopeNode: parentNode,
+            child: FocusScope(
+              // Without parentNode, this group would attach under the enclosing
+              // FocusScope above. parentNode reparents it to the root scope.
+              child: FocusTraversalGroup(
+                parentNode: FocusManager.instance.rootScope,
+                child: Focus(
+                  focusNode: childNode,
+                  child: SizedBox(key: key),
+                ),
+              ),
+            ),
+          ),
+        );
+
+        // The group's node (the parent of childNode) is attached to the root
+        // scope, not to the enclosing parentNode.
+        final FocusNode groupNode = childNode.parent!;
+        expect(groupNode.parent, equals(FocusManager.instance.rootScope));
+        expect(parentNode.descendants, isNot(contains(childNode)));
+      },
+    );
 
     testWidgets(
       "Descendants of FocusTraversalGroup aren't traversable if descendantsAreTraversable is false.",
@@ -3660,11 +3765,11 @@ void main() {
     }
 
     await tester.pumpWidget(
-      MaterialApp(
+      TestWidgetsApp(
         home: Column(
           children: <Widget>[
-            TextButton(focusNode: nodeA, child: const Text('A'), onPressed: () {}),
-            TextButton(focusNode: nodeB, child: const Text('B'), onPressed: () {}),
+            TestButton(focusNode: nodeA, child: const Text('A'), onPressed: () {}),
+            TestButton(focusNode: nodeB, child: const Text('B'), onPressed: () {}),
           ],
         ),
       ),
@@ -3734,13 +3839,13 @@ void main() {
     }
 
     await tester.pumpWidget(
-      MaterialApp(
+      TestWidgetsApp(
         home: Focus(
           focusNode: scope,
           child: Column(
             children: <Widget>[
-              TextButton(focusNode: nodeA, child: const Text('A'), onPressed: () {}),
-              TextButton(focusNode: nodeB, child: const Text('B'), onPressed: () {}),
+              TestButton(focusNode: nodeA, child: const Text('A'), onPressed: () {}),
+              TestButton(focusNode: nodeB, child: const Text('B'), onPressed: () {}),
             ],
           ),
         ),
@@ -3835,9 +3940,9 @@ void main() {
     addTearDown(nodeA.dispose);
 
     await tester.pumpWidget(
-      MaterialApp(
+      TestWidgetsApp(
         home: SingleChildScrollView(
-          child: TextButton(focusNode: nodeA, child: const Text('A'), onPressed: () {}),
+          child: TestButton(focusNode: nodeA, child: const Text('A'), onPressed: () {}),
         ),
       ),
     );
@@ -3859,7 +3964,9 @@ void main() {
             ScrollPositionAlignmentPolicy? alignmentPolicy,
             Curve? curve,
             Duration? duration,
-          }) => calledCallback = true,
+          }) {
+            calledCallback = true;
+          },
     );
 
     RequestFocusAction().invoke(focusIntentWithCallback);
@@ -3868,7 +3975,7 @@ void main() {
   });
 
   testWidgets('Edge cases for inDirection', (WidgetTester tester) async {
-    var focus = List<bool?>.generate(6, (int _) => null);
+    List<bool?> focus = _createFocusTracker(6);
     final nodes = List<FocusNode>.generate(6, (int index) => FocusNode(debugLabel: 'Node $index'));
     final childScope = FocusScopeNode(debugLabel: 'Child Scope');
     addTearDown(() {
@@ -3933,13 +4040,13 @@ void main() {
           child: home,
         );
       }
-      await tester.pumpWidget(MaterialApp(home: home));
+      await tester.pumpWidget(TestWidgetsApp(home: home));
     }
 
     await pumpApp();
 
     void clear() {
-      focus = List<bool?>.generate(focus.length, (int _) => null);
+      focus = _createFocusTracker(focus.length);
     }
 
     Future<void> resetTo(int index) async {
@@ -4062,12 +4169,12 @@ void main() {
       addTearDown(enabledButton2Node.dispose);
 
       await tester.pumpWidget(
-        MaterialApp(
+        TestWidgetsApp(
           home: Center(
             child: Column(
               mainAxisSize: MainAxisSize.min,
               children: <Widget>[
-                MaterialButton(
+                TestButton(
                   focusNode: enabledButton1Node,
                   onPressed: () {}, // enabled
                   child: const Text('Enabled Button 1'),
@@ -4076,19 +4183,13 @@ void main() {
                   child: const Column(
                     mainAxisSize: MainAxisSize.min,
                     children: <Widget>[
-                      MaterialButton(
-                        onPressed: null, // disabled
-                        child: Text('Disabled Button 1'),
-                      ),
+                      TestButton(child: Text('Disabled Button 1')),
                       SizedBox(height: 16),
-                      MaterialButton(
-                        onPressed: null, // disabled
-                        child: Text('Disabled Button 2'),
-                      ),
+                      TestButton(child: Text('Disabled Button 2')),
                     ],
                   ),
                 ),
-                MaterialButton(
+                TestButton(
                   focusNode: enabledButton2Node,
                   onPressed: () {}, // enabled
                   child: const Text('Enabled Button 2'),
@@ -4110,15 +4211,6 @@ void main() {
   );
 }
 
-class TestRoute extends PageRouteBuilder<void> {
-  TestRoute({required Widget child})
-    : super(
-        pageBuilder: (BuildContext _, Animation<double> _, Animation<double> _) {
-          return child;
-        },
-      );
-}
-
 /// Used to test removal of nodes while sorting.
 class SkipAllButFirstAndLastPolicy extends FocusTraversalPolicy
     with DirectionalFocusTraversalPolicyMixin {
@@ -4131,3 +4223,6 @@ class SkipAllButFirstAndLastPolicy extends FocusTraversalPolicy
     ];
   }
 }
+
+/// Creates a list of [length] to track focus changes during the test suite.
+List<bool?> _createFocusTracker(int length) => List<bool?>.generate(length, (int index) => null);

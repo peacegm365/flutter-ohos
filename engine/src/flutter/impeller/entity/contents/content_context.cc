@@ -8,11 +8,13 @@
 #include <memory>
 #include <utility>
 
+#include "flutter/display_list/image/dl_image.h"
 #include "fml/trace_event.h"
 #include "impeller/base/validation.h"
 #include "impeller/core/formats.h"
 #include "impeller/core/texture_descriptor.h"
 #include "impeller/entity/contents/framebuffer_blend_contents.h"
+#include "impeller/entity/contents/pipeline_variant_recording.h"
 #include "impeller/entity/contents/pipelines.h"
 #include "impeller/entity/contents/text_shadow_cache.h"
 #include "impeller/entity/entity.h"
@@ -41,6 +43,7 @@ class GenericVariants {
         return;
       }
     }
+    IMPELLER_RECORD_PIPELINE_VARIANT(options, pipeline.get());
     pipelines_.push_back(std::make_pair(p_key, std::move(pipeline)));
   }
 
@@ -128,12 +131,8 @@ class Variants : public GenericVariants {
     context.GetPipelineLibrary()->LogPipelineCreation(*desc);
     options.ApplyToPipelineDescriptor(*desc);
     desc_ = desc;
-    if (context.GetFlags().lazy_shader_mode) {
-      SetDefault(options, nullptr);
-    } else {
-      SetDefault(options, std::make_unique<PipelineHandleT>(context, desc_,
-                                                            /*async=*/true));
-    }
+    SetDefault(options, std::make_unique<PipelineHandleT>(context, desc_,
+                                                          /*async=*/true));
   }
 
   PipelineHandleT* Get(const ContentContextOptions& options) const {
@@ -172,6 +171,8 @@ RenderPipelineHandleT* CreateIfNeeded(
   if (RenderPipelineHandleT* found = container.Get(opts)) {
     return found;
   }
+
+  IMPELLER_PIPELINE_VARIANT_LAZY_SCOPE(context);
 
   RenderPipelineHandleT* default_handle =
       container.GetDefault(*context->GetContext());
@@ -264,7 +265,6 @@ struct ContentContext::Pipelines {
   Variants<FramebufferBlendSoftLightPipeline> framebuffer_blend_softlight;
   Variants<GaussianBlurPipeline> gaussian_blur;
   Variants<GlyphAtlasPipeline> glyph_atlas;
-  Variants<LinePipeline> line;
   Variants<LinearGradientFillPipeline> linear_gradient_fill;
   Variants<LinearGradientSSBOFillPipeline> linear_gradient_ssbo_fill;
   Variants<LinearGradientUniformFillPipeline> linear_gradient_uniform_fill;
@@ -303,6 +303,9 @@ struct ContentContext::Pipelines {
   Variants<TiledTexturePipeline> tiled_texture;
   Variants<VerticesUber1Shader> vertices_uber_1_;
   Variants<VerticesUber2Shader> vertices_uber_2_;
+  Variants<UberSDFPipeline> uber_sdf;
+  Variants<UberSDFSSBOPipeline> uber_sdf_ssbo;
+  Variants<ComplexRSEPipeline> complex_rse;
   Variants<YUVToRGBFilterPipeline> yuv_to_rgb_filter;
 
 // Web doesn't support external texture OpenGL extensions
@@ -568,11 +571,14 @@ ContentContext::ContentContext(
       data_host_buffer_(HostBuffer::Create(
           context_->GetResourceAllocator(),
           context_->GetIdleWaiter(),
-          context_->GetCapabilities()->GetMinimumUniformAlignment())),
+          context_->GetCapabilities()->GetMinimumUniformAlignment(),
+          context_->GetSubmissionTracker())),
       text_shadow_cache_(std::make_unique<TextShadowCache>()) {
   if (!context_ || !context_->IsValid()) {
     return;
   }
+
+  IMPELLER_PIPELINE_VARIANT_WARMING_SCOPE(this);
 
   // On most backends, indexes and other data can be allocated into the same
   // buffers. However, some backends (namely WebGL) require indexes used in
@@ -582,7 +588,8 @@ ContentContext::ContentContext(
       context_->GetCapabilities()->NeedsPartitionedHostBuffer()
           ? HostBuffer::Create(
                 context_->GetResourceAllocator(), context_->GetIdleWaiter(),
-                context_->GetCapabilities()->GetMinimumUniformAlignment())
+                context_->GetCapabilities()->GetMinimumUniformAlignment(),
+                context_->GetSubmissionTracker())
           : data_host_buffer_;
   {
     TextureDescriptor desc;
@@ -645,8 +652,15 @@ ContentContext::ContentContext(
     pipelines_->solid_fill.CreateDefault(*context_, options);
     pipelines_->texture.CreateDefault(*context_, options);
     pipelines_->fast_gradient.CreateDefault(*context_, options);
-    pipelines_->line.CreateDefault(*context_, options);
     pipelines_->circle.CreateDefault(*context_, options);
+    if (context_->GetFlags().use_sdfs) {
+      if (context_->GetCapabilities()->SupportsSSBO()) {
+        pipelines_->uber_sdf_ssbo.CreateDefault(*context_, options);
+      } else {
+        pipelines_->uber_sdf.CreateDefault(*context_, options);
+      }
+      pipelines_->complex_rse.CreateDefault(*context_, options);
+    }
 
     if (context_->GetCapabilities()->SupportsSSBO()) {
       pipelines_->linear_gradient_ssbo_fill.CreateDefault(*context_, options);
@@ -709,14 +723,9 @@ ContentContext::ContentContext(
     }
     clip_pipeline_descriptor->SetColorAttachmentDescriptors(
         std::move(clip_color_attachments));
-    if (GetContext()->GetFlags().lazy_shader_mode) {
-      pipelines_->clip.SetDefaultDescriptor(clip_pipeline_descriptor);
-      pipelines_->clip.SetDefault(options, nullptr);
-    } else {
-      pipelines_->clip.SetDefault(
-          options,
-          std::make_unique<ClipPipeline>(*context_, clip_pipeline_descriptor));
-    }
+    pipelines_->clip.SetDefault(
+        options,
+        std::make_unique<ClipPipeline>(*context_, clip_pipeline_descriptor));
     pipelines_->texture_downsample.CreateDefault(
         *context_, options_no_msaa_no_depth_stencil);
     pipelines_->texture_downsample_bounded.CreateDefault(
@@ -902,7 +911,9 @@ ContentContext::ContentContext(
   InitializeCommonlyUsedShadersIfNeeded();
 }
 
-ContentContext::~ContentContext() = default;
+ContentContext::~ContentContext() {
+  IMPELLER_REPORT_PIPELINE_VARIANTS(this, context_);
+}
 
 bool ContentContext::IsValid() const {
   return is_valid_;
@@ -1044,9 +1055,6 @@ void ContentContext::ResetTransientsBuffers() {
 }
 
 void ContentContext::InitializeCommonlyUsedShadersIfNeeded() const {
-  if (GetContext()->GetFlags().lazy_shader_mode) {
-    return;
-  }
   GetContext()->InitializeCommonlyUsedShadersIfNeeded();
 }
 
@@ -1229,6 +1237,21 @@ PipelineRef ContentContext::GetGlyphAtlasPipeline(
 PipelineRef ContentContext::GetYUVToRGBFilterPipeline(
     ContentContextOptions opts) const {
   return GetPipeline(this, pipelines_->yuv_to_rgb_filter, opts);
+}
+
+PipelineRef ContentContext::GetUberSDFPipeline(
+    ContentContextOptions opts) const {
+  return GetPipeline(this, pipelines_->uber_sdf, opts);
+}
+
+PipelineRef ContentContext::GetUberSDFSSBOPipeline(
+    ContentContextOptions opts) const {
+  return GetPipeline(this, pipelines_->uber_sdf_ssbo, opts);
+}
+
+PipelineRef ContentContext::GetComplexRSEPipeline(
+    ContentContextOptions opts) const {
+  return GetPipeline(this, pipelines_->complex_rse, opts);
 }
 
 PipelineRef ContentContext::GetPorterDuffPipeline(
@@ -1556,10 +1579,6 @@ PipelineRef ContentContext::GetCirclePipeline(
   return GetPipeline(this, pipelines_->circle, opts);
 }
 
-PipelineRef ContentContext::GetLinePipeline(ContentContextOptions opts) const {
-  return GetPipeline(this, pipelines_->line, opts);
-}
-
 #ifdef IMPELLER_ENABLE_OPENGLES
 
 #if !defined(FML_OS_EMSCRIPTEN)
@@ -1582,5 +1601,51 @@ PipelineRef ContentContext::GetDownsampleTextureGlesPipeline(
 }
 
 #endif  // IMPELLER_ENABLE_OPENGLES
+
+void ContentContext::SetTextureCachingEnabled(bool enabled) {
+  is_texture_caching_enabled_ = enabled;
+  if (!enabled) {
+    texture_cache_.clear();
+  }
+}
+
+std::shared_ptr<Texture> ContentContext::GetCachedTexture(
+    const flutter::DlImage* image) const {
+  if (!image) {
+    return nullptr;
+  }
+  if (is_texture_caching_enabled_) {
+    auto it = texture_cache_.find(image);
+    if (it != texture_cache_.end()) {
+      return it->second;
+    }
+  }
+  return nullptr;
+}
+
+void ContentContext::SetCachedTexture(
+    const flutter::DlImage* image,
+    const std::shared_ptr<Texture>& texture) const {
+  if (!image || !texture) {
+    return;
+  }
+  if (is_texture_caching_enabled_) {
+    texture_cache_[image] = texture;
+  }
+}
+
+void ContentContext::RemoveCachedTexture(const flutter::DlImage* image) const {
+  texture_cache_.erase(image);
+}
+
+void ContentContext::ClearCachedTextures() const {
+  texture_cache_.clear();
+}
+
+void ContentContext::ClearRenderTargetCache() const {
+  if (render_target_cache_) {
+    render_target_cache_->Clear();
+  }
+}
 
 }  // namespace impeller

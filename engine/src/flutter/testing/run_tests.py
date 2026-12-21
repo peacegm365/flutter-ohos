@@ -205,6 +205,50 @@ def vulkan_validation_env(build_dir: str) -> typing.Dict[str, str]:
   return extra_env
 
 
+# A small, hand picked set of Vulkan `impeller_unittests` that are run with the
+# synchronization validation feature of the Vulkan validation layers enabled.
+# Synchronization validation is too expensive to run against the entire suite,
+# so these are selected to cover the broadest set of synchronization scenarios
+# (blits, readbacks, mipmap generation, MSAA resolves, depth/stencil
+# attachments, subpasses, compute, offscreen layers, backdrop filters, advanced
+# blends, and glyph atlas uploads).
+#
+# See https://github.com/flutter/flutter/issues/195502.
+VULKAN_SYNC_VALIDATION_TESTS = [
+    # Blits, readbacks and mipmap generation.
+    'Play/BlitPassTest.CanBlitSmallRegionToUninitializedTexture/Vulkan',
+    ## TODO(https://github.com/flutter/flutter/issues/195598):
+    ## BlitPassVK::ResizeTexture barrier.
+    # 'Play/BlitPassTest.CanResizeTextures/Vulkan',
+    'Play/RendererTest.CanBlitTextureToBuffer/Vulkan',
+    ## TODO(https://github.com/flutter/flutter/issues/194987):
+    ## BlitPassVK::OnGenerateMipmapCommand barrier.
+    # 'Play/RendererTest.CanGenerateMipmaps/Vulkan',
+    # Render passes, offscreen targets, MSAA, depth/stencil and subpasses.
+    ## TODO(https://github.com/flutter/flutter/issues/194987):
+    ## RenderPassBuilderVK depth/stencil loadOp.
+    # 'Play/RendererTest.CanRenderToTexture/Vulkan',
+    'Play/RendererTest.CanSepiaToneWithSubpasses/Vulkan',
+    'Play/EntityPassTargetTest.SwapWithMSAAImplicitResolve/Vulkan',
+    # Compute.
+    'Compute/ComputeTest.MultiStageInputAndOutput/Vulkan',
+    # End-to-end rendering through Aiks/DisplayList.
+    ## TODO(https://github.com/flutter/flutter/issues/194987):
+    ## RenderPassBuilderVK depth/stencil loadOp.
+    # 'Play/AiksTest.CanRenderImage/Vulkan',
+    # 'Play/AiksTest.CanRenderClips/Vulkan',
+    # 'Play/AiksTest.CanRenderTextFrame/Vulkan',
+    # 'Play/AiksTest.CanRenderBackdropBlur/Vulkan',
+    # 'Play/AiksTest.CanRenderAdvancedBlendColorFilterWithSaveLayer/Vulkan',
+    ## TODO(https://github.com/flutter/flutter/issues/194987):
+    ## RenderPassBuilderVK depth/stencil loadOp.
+    ## TODO(https://github.com/flutter/flutter/issues/195599):
+    ## RenderPassBuilderVK depth/stencil storeOp.
+    # 'Play/AiksTest.CanRenderNestedBackdropBlur/Vulkan',
+    # 'Play/AiksTest.GaussianBlurBackdropTinyMipMap/Vulkan',
+]
+
+
 def metal_validation_env() -> typing.Dict[str, str]:
   extra_env = {
       # pylint: disable=line-too-long
@@ -468,6 +512,7 @@ def run_cc_tests(
       make_test('embedder_unittests'),
       make_test('fml_unittests'),
       make_test('geometry_unittests'),
+      make_test('gpu_surface_unittests'),
       make_test('no_dart_plugin_registrant_unittests'),
       make_test('runtime_unittests'),
       make_test('testing_unittests'),
@@ -503,7 +548,6 @@ def run_cc_tests(
         make_test('framework_common_swift_unittests'),
         make_test('framework_common_unittests'),
         make_test('spring_animation_unittests'),
-        make_test('gpu_surface_metal_unittests'),
     ]
 
   if is_linux():
@@ -569,7 +613,7 @@ def run_cc_tests(
     extra_env = metal_validation_env()
     extra_env.update(vulkan_validation_env(build_dir))
     mac_impeller_unittests_flags = repeat_flags + [
-        '--gtest_filter=-*OpenGLES',  # These are covered in the golden tests.
+        '--gtest_filter=-*OpenGLES:*OpenGLESSDF',  # These are covered in the golden tests.
         '--',
         '--enable_vulkan_validation',
     ]
@@ -625,6 +669,35 @@ def run_cc_tests(
     )
 
 
+def run_impeller_vulkan_sync_validation_tests(
+    build_dir: str, build_name: str, executable_filter: typing.Optional[typing.List[str]],
+    coverage: bool
+) -> None:
+  """
+  Runs `VULKAN_SYNC_VALIDATION_TESTS` with Vulkan synchronization validation.
+  """
+  flags = [
+      '--gtest_filter=' + ':'.join(VULKAN_SYNC_VALIDATION_TESTS),
+      '--',
+      '--enable_vulkan_sync_validation',
+  ]
+  try:
+    if is_linux():
+      xvfb.start_virtual_x(build_name, build_dir)
+    run_engine_executable(
+        build_dir,
+        'impeller_unittests',
+        executable_filter,
+        flags,
+        coverage=coverage,
+        gtest=True,
+        extra_env=vulkan_validation_env(build_dir),
+    )
+  finally:
+    if is_linux():
+      xvfb.stop_virtual_x(build_name)
+
+
 def run_engine_benchmarks(
     build_dir: str, executable_filter: typing.Optional[typing.List[str]]
 ) -> None:
@@ -651,13 +724,15 @@ class FlutterTesterOptions():
   def __init__( # pylint: disable=too-many-arguments
       self,
       multithreaded: bool = False,
-      enable_impeller: bool = False,
+      impeller_backend: str = '',
+      enable_flutter_gpu: bool = True,
       enable_vm_service: bool = False,
       enable_microtask_profiling: bool = False,
       expect_failure: bool = False
   ) -> None:
     self.multithreaded = multithreaded
-    self.enable_impeller = enable_impeller
+    self.impeller_backend = impeller_backend
+    self.enable_flutter_gpu = enable_flutter_gpu
     self.enable_vm_service = enable_vm_service
     self.enable_microtask_profiling = enable_microtask_profiling
     self.expect_failure = expect_failure
@@ -666,8 +741,10 @@ class FlutterTesterOptions():
     if not self.enable_vm_service:
       command_args.append('--disable-vm-service')
 
-    if self.enable_impeller:
-      command_args += ['--enable-impeller', '--enable-flutter-gpu']
+    if self.impeller_backend != '':
+      command_args += ['--enable-impeller', f'--impeller-backend={self.impeller_backend}']
+      if self.enable_flutter_gpu:
+        command_args.append('--enable-flutter-gpu')
     else:
       command_args += ['--no-enable-impeller']
 
@@ -683,9 +760,15 @@ class FlutterTesterOptions():
     return 'single-threaded'
 
   def impeller_enabled(self) -> str:
-    if self.enable_impeller:
-      return 'impeller swiftshader'
+    if self.impeller_backend != '':
+      gpu_str = ' flutter_gpu' if self.enable_flutter_gpu else ''
+      return f'impeller {self.impeller_backend}{gpu_str}'
     return 'skia software'
+
+  def tester_name(self) -> str:
+    if self.impeller_backend == 'opengles':
+      return 'flutter_tester_opengles'
+    return 'flutter_tester'
 
 
 def gather_dart_test(
@@ -715,7 +798,7 @@ def gather_dart_test(
       kernel_file_output,
   ]
 
-  tester_name = 'flutter_tester'
+  tester_name = options.tester_name()
   _logger.info(
       "Running test '%s' using '%s' (%s, %s)", kernel_file_name, tester_name,
       options.threading_description(), options.impeller_enabled()
@@ -738,10 +821,12 @@ def ensure_ios_tests_are_built(ios_out_dir: str) -> None:
   message = []
   message.append('gn --ios --unoptimized --runtime-mode=debug --no-lto --simulator')
   message.append(f'ninja -C {ios_out_dir} ios_test_flutter')
-  joined_message = '\n'.join(message)
+  joined_message = '\n  '.join(message)
   final_message = (
-      f"{ios_out_dir} or {ios_test_lib} doesn't exist. "
-      f'Please run the following commands: \n{joined_message}'
+      f"{ios_out_dir} or {ios_test_lib} doesn't exist.\n\n"
+      f'Please run the following commands:\n\n'
+      f'  {joined_message}\n\n'
+      f'Alternatively, use --ios-variant to specify a different build configuration.'
   )
   assert os.path.exists(tmp_out_dir) and os.path.exists(ios_test_lib), final_message
 
@@ -832,7 +917,9 @@ def run_android_tests(
 
 
 def run_objc_tests(
-    ios_variant: str = 'ios_debug_sim_unopt', test_filter: typing.Optional[str] = None
+    ios_variant: str = 'ios_debug_sim_unopt',
+    test_filter: typing.Optional[str] = None,
+    ios_runtime: typing.Optional[str] = None,
 ) -> None:
   """Runs Objective-C XCTest unit tests for the iOS embedding"""
   assert_expected_xcode_version()
@@ -846,12 +933,15 @@ def run_objc_tests(
   delete_simulator(new_simulator_name)
 
   create_simulator = [
-      'xcrun '
-      'simctl '
-      'create '
-      f'{new_simulator_name} com.apple.CoreSimulator.SimDeviceType.iPhone-11'
+      'xcrun',
+      'simctl',
+      'create',
+      new_simulator_name,
+      'com.apple.CoreSimulator.SimDeviceType.iPhone-11',
   ]
-  run_cmd(create_simulator, shell=True)
+  if ios_runtime is not None:
+    create_simulator.append(ios_runtime)
+  simulator_id = subprocess.check_output(create_simulator, text=True).strip()
 
   try:
     ios_unit_test_dir = os.path.join(BUILDROOT_DIR, 'flutter', 'testing', 'ios', 'IosUnitTests')
@@ -868,7 +958,7 @@ def run_objc_tests(
           '-sdk iphonesimulator '
           '-scheme IosUnitTests '
           '-resultBundlePath ' + result_bundle_path + ' '
-          '-destination name=' + new_simulator_name + ' '
+          f'-destination id={simulator_id} '
           'test '
           'FLUTTER_ENGINE=' + ios_variant
       ]
@@ -924,40 +1014,58 @@ def gather_dart_tests(
       cwd=dart_tests_dir,
   )
 
-  dart_vm_service_tests = glob.glob(f'{dart_tests_dir}/vm_service/*_test.dart')
+  dart_vm_service_tests = [] if 'release' in build_dir else glob.glob(
+      f'{dart_tests_dir}/vm_service/*_test.dart'
+  )
   dart_tests = glob.glob(f'{dart_tests_dir}/*_test.dart')
 
-  if 'release' not in build_dir:
-    for dart_test_file in dart_vm_service_tests:
-      dart_test_basename = os.path.basename(dart_test_file)
-      if test_filter is not None and dart_test_basename not in test_filter:
-        _logger.info("Skipping '%s' due to filter.", dart_test_file)
-      else:
-        _logger.info("Gathering dart test '%s' with VM service enabled", dart_test_file)
-        for multithreaded in [False, True]:
-          for enable_impeller in [False, True]:
-            yield gather_dart_test(
-                build_dir, dart_test_file,
-                FlutterTesterOptions(
-                    multithreaded=multithreaded,
-                    enable_impeller=enable_impeller,
-                    enable_vm_service=True,
-                    enable_microtask_profiling=dart_test_basename ==
-                    'microtask_profiling_test.dart',
-                )
-            )
+  impeller_backends = ['', 'vulkan', 'opengles']
+  if is_mac():
+    impeller_backends.append('metal')
 
-  for dart_test_file in dart_tests:
-    if test_filter is not None and os.path.basename(dart_test_file) not in test_filter:
+  for (dart_test_file, enable_vm_service) in (*((test, True) for test in dart_vm_service_tests),
+                                              *((test, False) for test in dart_tests)):
+    dart_test_basename = os.path.basename(dart_test_file)
+    if test_filter is not None and dart_test_basename not in test_filter:
       _logger.info("Skipping '%s' due to filter.", dart_test_file)
+      continue
+
+    if enable_vm_service:
+      _logger.info("Gathering dart test '%s' with VM service enabled", dart_test_file)
     else:
       _logger.info("Gathering dart test '%s'", dart_test_file)
+
+    for impeller in impeller_backends:
       for multithreaded in [False, True]:
-        for enable_impeller in [False, True]:
-          yield gather_dart_test(
-              build_dir, dart_test_file,
-              FlutterTesterOptions(multithreaded=multithreaded, enable_impeller=enable_impeller)
+        # An opengles implementation that is multithreaded would require the
+        # raster thread and the io thread to have their own contexts in a share
+        # group. This isn't currently supported by swangle.
+        if impeller == 'opengles' and multithreaded:
+          continue
+        yield gather_dart_test(
+            build_dir, dart_test_file,
+            FlutterTesterOptions(
+                multithreaded=multithreaded,
+                impeller_backend=impeller,
+                enable_vm_service=enable_vm_service,
+                enable_microtask_profiling=dart_test_basename == 'microtask_profiling_test.dart',
+            )
+        )
+
+  # Run gpu_test.dart with Impeller enabled but Flutter GPU disabled to test
+  # the "Flutter GPU must be enabled" error message.
+  gpu_test_file = os.path.join(dart_tests_dir, 'gpu_test.dart')
+  if test_filter is None or 'gpu_test.dart' in test_filter:
+    for impeller in impeller_backends:
+      if impeller == '':
+        continue
+      yield gather_dart_test(
+          build_dir, gpu_test_file,
+          FlutterTesterOptions(
+              impeller_backend=impeller,
+              enable_flutter_gpu=False,
           )
+      )
 
 
 def gather_dart_smoke_test(
@@ -1041,7 +1149,6 @@ def build_dart_host_test_list() -> typing.List[str]:
       os.path.join('flutter', 'tools', 'api_check'),
       os.path.join('flutter', 'tools', 'build_bucket_golden_scraper'),
       os.path.join('flutter', 'tools', 'clang_tidy'),
-      os.path.join('flutter', 'tools', 'const_finder'),
       os.path.join('flutter', 'tools', 'engine_tool'),
       os.path.join('flutter', 'tools', 'githooks'),
       os.path.join('flutter', 'tools', 'header_guard_check'),
@@ -1112,6 +1219,7 @@ def run_engine_tasks_in_parallel(tasks: typing.List[EngineExecutableTask]) -> bo
     queue_listener.stop()
 
   if len(failures) > 0:
+    print_divider('<')
     _logger.error('The following commands failed:')
     for task, failure_exn in failures:
       _logger.error('%s\n  %s\n\n', str(task), str(failure_exn))
@@ -1282,6 +1390,14 @@ Flutter Wiki page on the subject: https://github.com/flutter/flutter/wiki/Testin
       help='The engine build variant to run objective-c tests for'
   )
   parser.add_argument(
+      '--ios-runtime',
+      dest='ios_runtime',
+      action='store',
+      default=None,
+      help='The iOS simulator runtime to run tests on '
+      '(example: "com.apple.CoreSimulator.SimRuntime.iOS-26-5")'
+  )
+  parser.add_argument(
       '--verbose-dart-snapshot',
       dest='verbose_dart_snapshot',
       action='store_true',
@@ -1366,7 +1482,10 @@ Flutter Wiki page on the subject: https://github.com/flutter/flutter/wiki/Testin
 
   build_dir = os.path.join(OUT_DIR, args.variant)
   if args.type not in ('java', 'android'):
-    assert os.path.exists(build_dir), f'Build variant directory {build_dir} does not exist!'
+    assert os.path.exists(build_dir), (
+        f'Build directory {build_dir} does not exist!\n\n'
+        'You can use --variant to specify a different build configuration if needed.'
+    )
 
   if args.sanitizer_suppressions:
     assert is_linux() or is_mac(
@@ -1406,6 +1525,9 @@ Flutter Wiki page on the subject: https://github.com/flutter/flutter/wiki/Testin
     finally:
       xvfb.stop_virtual_x(build_name)
 
+  if 'impeller-vulkan-sync-validation' in types:
+    run_impeller_vulkan_sync_validation_tests(build_dir, args.variant, engine_filter, args.coverage)
+
   if 'dart' in types:
     dart_filter = args.dart_filter.split(',') if args.dart_filter else None
     tasks = list(gather_dart_smoke_test(build_dir, dart_filter))
@@ -1444,7 +1566,7 @@ Flutter Wiki page on the subject: https://github.com/flutter/flutter/wiki/Testin
 
   if 'objc' in types:
     assert is_mac(), 'iOS embedding tests can only be run on macOS.'
-    run_objc_tests(args.ios_variant, args.objc_filter)
+    run_objc_tests(args.ios_variant, args.objc_filter, args.ios_runtime)
 
   # https://github.com/flutter/flutter/issues/36300
   if 'benchmarks' in types and not is_windows():

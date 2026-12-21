@@ -4,6 +4,7 @@
 
 /// @docImport 'dart:ui';
 /// @docImport 'package:flutter/animation.dart';
+/// @docImport 'package:flutter/cupertino.dart';
 /// @docImport 'package:flutter/material.dart';
 /// @docImport 'package:flutter_test/flutter_test.dart';
 ///
@@ -37,7 +38,9 @@ import 'package:flutter/services.dart';
 import 'package:meta/meta.dart';
 
 import '../foundation/_features.dart';
+import '_accessibility_evaluations.dart';
 import '_window.dart';
+import 'accessibility_inspector.dart';
 import 'app.dart';
 import 'debug.dart';
 import 'focus_manager.dart';
@@ -927,6 +930,53 @@ mixin WidgetsBinding
           debugProfileBuildsEnabledUserWidgets = value;
         },
       );
+
+      registerServiceExtension(
+        name: WidgetsServiceExtensions.accessibilityEvaluations.name,
+        callback: (Map<String, String> parameters) async {
+          final String? type = parameters['type'];
+          if (type == null) {
+            throw Exception('type parameter is required');
+          }
+
+          final AccessibilityEvaluationType? evaluationType = AccessibilityEvaluationType.values
+              .where((AccessibilityEvaluationType e) => e.name == type)
+              .firstOrNull;
+
+          switch (evaluationType) {
+            case AccessibilityEvaluationType.minimumTextContrast:
+              if (parameters case {
+                'minNormalTextContrastRatio': final String minNormalTextContrastRatio,
+                'minLargeTextContrastRatio': final String minLargeTextContrastRatio,
+              }) {
+                final EvaluationResult result = await MinimumTextContrastEvaluation(
+                  minNormalTextContrastRatio: double.parse(minNormalTextContrastRatio),
+                  minLargeTextContrastRatio: double.parse(minLargeTextContrastRatio),
+                ).evaluate(this);
+                return _formatEvaluationResult(result.violations);
+              }
+              throw Exception('Invalid arguments');
+            case AccessibilityEvaluationType.minimumTapTarget:
+              if (parameters case {'targetSize': final String targetSize}) {
+                final EvaluationResult result = await MinimumTapTargetEvaluation(
+                  size: Size.square(double.parse(targetSize)),
+                ).evaluate(this);
+                return _formatEvaluationResult(result.violations);
+              }
+              throw Exception('Invalid arguments');
+            case AccessibilityEvaluationType.labeledTapTarget:
+              final EvaluationResult result = await const LabeledTapTargetEvaluation().evaluate(
+                this,
+              );
+              return _formatEvaluationResult(result.violations);
+            case AccessibilityEvaluationType.minimumNonTextContrast:
+            case AccessibilityEvaluationType.unlabeledLeafNode:
+            case AccessibilityEvaluationType.title:
+            case null:
+              throw Exception('unknown type: $type');
+          }
+        },
+      );
     }
 
     assert(() {
@@ -941,11 +991,22 @@ mixin WidgetsBinding
           return _forceRebuild();
         },
       );
-
+      AccessibilityInspector.instance.initServiceExtensions(registerServiceExtension);
       WidgetInspectorService.instance.initServiceExtensions(registerServiceExtension);
 
       return true;
     }());
+  }
+
+  Map<String, List<Map<String, String>>> _formatEvaluationResult(List<Violation> violations) {
+    return <String, List<Map<String, String>>>{
+      'result': violations.map((Violation violation) {
+        return <String, String>{
+          'nodeId': violation.node.id.toString(),
+          'message': violation.reason,
+        };
+      }).toList(),
+    };
   }
 
   Future<void> _forceRebuild() {
@@ -1018,11 +1079,27 @@ mixin WidgetsBinding
   Future<AppExitResponse> handleRequestAppExit() async {
     var didCancel = false;
     for (final observer in List<WidgetsBindingObserver>.of(_observers)) {
-      if ((await observer.didRequestAppExit()) == AppExitResponse.cancel) {
-        didCancel = true;
-        // Don't early return. For the case where someone is just using the
-        // observer to know when exit happens, we want to call all the
-        // observers, even if we already know we're going to cancel.
+      if (!_observers.contains(observer)) {
+        continue;
+      }
+      try {
+        if ((await observer.didRequestAppExit()) == AppExitResponse.cancel) {
+          didCancel = true;
+          // Don't early return. For the case where someone is just using the
+          // observer to know when exit happens, we want to call all the
+          // observers, even if we already know we're going to cancel.
+        }
+      } catch (exception, stack) {
+        FlutterError.reportError(
+          FlutterErrorDetails(
+            exception: exception,
+            stack: stack,
+            library: 'widgets library',
+            context: ErrorDescription(
+              'while dispatching notifications for WidgetsBindingObserver.didRequestAppExit',
+            ),
+          ),
+        );
       }
     }
     return didCancel ? AppExitResponse.cancel : AppExitResponse.exit;
@@ -1032,7 +1109,20 @@ mixin WidgetsBinding
   void handleMetricsChanged() {
     super.handleMetricsChanged();
     for (final observer in List<WidgetsBindingObserver>.of(_observers)) {
-      observer.didChangeMetrics();
+      try {
+        observer.didChangeMetrics();
+      } catch (exception, stack) {
+        FlutterError.reportError(
+          FlutterErrorDetails(
+            exception: exception,
+            stack: stack,
+            library: 'widgets library',
+            context: ErrorDescription(
+              'while dispatching notifications for WidgetsBindingObserver.didChangeMetrics',
+            ),
+          ),
+        );
+      }
     }
   }
 
@@ -1040,7 +1130,20 @@ mixin WidgetsBinding
   void handleTextScaleFactorChanged() {
     super.handleTextScaleFactorChanged();
     for (final observer in List<WidgetsBindingObserver>.of(_observers)) {
-      observer.didChangeTextScaleFactor();
+      try {
+        observer.didChangeTextScaleFactor();
+      } catch (exception, stack) {
+        FlutterError.reportError(
+          FlutterErrorDetails(
+            exception: exception,
+            stack: stack,
+            library: 'widgets library',
+            context: ErrorDescription(
+              'while dispatching notifications for WidgetsBindingObserver.didChangeTextScaleFactor',
+            ),
+          ),
+        );
+      }
     }
   }
 
@@ -1048,7 +1151,20 @@ mixin WidgetsBinding
   void handlePlatformBrightnessChanged() {
     super.handlePlatformBrightnessChanged();
     for (final observer in List<WidgetsBindingObserver>.of(_observers)) {
-      observer.didChangePlatformBrightness();
+      try {
+        observer.didChangePlatformBrightness();
+      } catch (exception, stack) {
+        FlutterError.reportError(
+          FlutterErrorDetails(
+            exception: exception,
+            stack: stack,
+            library: 'widgets library',
+            context: ErrorDescription(
+              'while dispatching notifications for WidgetsBindingObserver.didChangePlatformBrightness',
+            ),
+          ),
+        );
+      }
     }
   }
 
@@ -1056,7 +1172,20 @@ mixin WidgetsBinding
   void handleAccessibilityFeaturesChanged() {
     super.handleAccessibilityFeaturesChanged();
     for (final observer in List<WidgetsBindingObserver>.of(_observers)) {
-      observer.didChangeAccessibilityFeatures();
+      try {
+        observer.didChangeAccessibilityFeatures();
+      } catch (exception, stack) {
+        FlutterError.reportError(
+          FlutterErrorDetails(
+            exception: exception,
+            stack: stack,
+            library: 'widgets library',
+            context: ErrorDescription(
+              'while dispatching notifications for WidgetsBindingObserver.didChangeAccessibilityFeatures',
+            ),
+          ),
+        );
+      }
     }
   }
 
@@ -1082,7 +1211,20 @@ mixin WidgetsBinding
   @mustCallSuper
   void dispatchLocalesChanged(List<Locale>? locales) {
     for (final observer in List<WidgetsBindingObserver>.of(_observers)) {
-      observer.didChangeLocales(locales);
+      try {
+        observer.didChangeLocales(locales);
+      } catch (exception, stack) {
+        FlutterError.reportError(
+          FlutterErrorDetails(
+            exception: exception,
+            stack: stack,
+            library: 'widgets library',
+            context: ErrorDescription(
+              'while dispatching notifications for WidgetsBindingObserver.didChangeLocales',
+            ),
+          ),
+        );
+      }
     }
   }
 
@@ -1157,11 +1299,35 @@ mixin WidgetsBinding
   @visibleForTesting
   Future<bool> handlePopRoute() async {
     for (final observer in List<WidgetsBindingObserver>.of(_observers)) {
-      if (await observer.didPopRoute()) {
-        return true;
+      try {
+        if (await observer.didPopRoute()) {
+          return true;
+        }
+      } catch (exception, stack) {
+        FlutterError.reportError(
+          FlutterErrorDetails(
+            exception: exception,
+            stack: stack,
+            library: 'widgets library',
+            context: ErrorDescription(
+              'while dispatching notifications for WidgetsBindingObserver.didPopRoute',
+            ),
+          ),
+        );
       }
     }
-    SystemNavigator.pop();
+    unawaited(
+      SystemNavigator.pop().catchError((Object exception, StackTrace stack) {
+        FlutterError.reportError(
+          FlutterErrorDetails(
+            exception: exception,
+            stack: stack,
+            library: 'widgets library',
+            context: ErrorDescription('while popping route'),
+          ),
+        );
+      }),
+    );
     return false;
   }
 
@@ -1172,8 +1338,21 @@ mixin WidgetsBinding
     _backGestureObservers.clear();
     final backEvent = PredictiveBackEvent.fromMap(arguments);
     for (final observer in List<WidgetsBindingObserver>.of(_observers)) {
-      if (observer.handleStartBackGesture(backEvent)) {
-        _backGestureObservers.add(observer);
+      try {
+        if (observer.handleStartBackGesture(backEvent)) {
+          _backGestureObservers.add(observer);
+        }
+      } catch (exception, stack) {
+        FlutterError.reportError(
+          FlutterErrorDetails(
+            exception: exception,
+            stack: stack,
+            library: 'widgets library',
+            context: ErrorDescription(
+              'while dispatching notifications for WidgetsBindingObserver.handleStartBackGesture',
+            ),
+          ),
+        );
       }
     }
     return _backGestureObservers.isNotEmpty;
@@ -1186,7 +1365,20 @@ mixin WidgetsBinding
 
     final backEvent = PredictiveBackEvent.fromMap(arguments);
     for (final WidgetsBindingObserver observer in _backGestureObservers) {
-      observer.handleUpdateBackGestureProgress(backEvent);
+      try {
+        observer.handleUpdateBackGestureProgress(backEvent);
+      } catch (exception, stack) {
+        FlutterError.reportError(
+          FlutterErrorDetails(
+            exception: exception,
+            stack: stack,
+            library: 'widgets library',
+            context: ErrorDescription(
+              'while dispatching notifications for WidgetsBindingObserver.handleUpdateBackGestureProgress',
+            ),
+          ),
+        );
+      }
     }
   }
 
@@ -1201,13 +1393,39 @@ mixin WidgetsBinding
       return;
     }
     for (final WidgetsBindingObserver observer in _backGestureObservers) {
-      observer.handleCommitBackGesture();
+      try {
+        observer.handleCommitBackGesture();
+      } catch (exception, stack) {
+        FlutterError.reportError(
+          FlutterErrorDetails(
+            exception: exception,
+            stack: stack,
+            library: 'widgets library',
+            context: ErrorDescription(
+              'while dispatching notifications for WidgetsBindingObserver.handleCommitBackGesture',
+            ),
+          ),
+        );
+      }
     }
   }
 
   void _handleCancelBackGesture() {
     for (final WidgetsBindingObserver observer in _backGestureObservers) {
-      observer.handleCancelBackGesture();
+      try {
+        observer.handleCancelBackGesture();
+      } catch (exception, stack) {
+        FlutterError.reportError(
+          FlutterErrorDetails(
+            exception: exception,
+            stack: stack,
+            library: 'widgets library',
+            context: ErrorDescription(
+              'while dispatching notifications for WidgetsBindingObserver.handleCancelBackGesture',
+            ),
+          ),
+        );
+      }
     }
   }
 
@@ -1227,8 +1445,21 @@ mixin WidgetsBinding
   Future<bool> handlePushRoute(String route) async {
     final routeInformation = RouteInformation(uri: Uri.parse(route));
     for (final observer in List<WidgetsBindingObserver>.of(_observers)) {
-      if (await observer.didPushRouteInformation(routeInformation)) {
-        return true;
+      try {
+        if (await observer.didPushRouteInformation(routeInformation)) {
+          return true;
+        }
+      } catch (exception, stack) {
+        FlutterError.reportError(
+          FlutterErrorDetails(
+            exception: exception,
+            stack: stack,
+            library: 'widgets library',
+            context: ErrorDescription(
+              'while dispatching notifications for WidgetsBindingObserver.didPushRouteInformation',
+            ),
+          ),
+        );
       }
     }
     return false;
@@ -1240,8 +1471,21 @@ mixin WidgetsBinding
       state: routeArguments['state'] as Object?,
     );
     for (final observer in List<WidgetsBindingObserver>.of(_observers)) {
-      if (await observer.didPushRouteInformation(routeInformation)) {
-        return true;
+      try {
+        if (await observer.didPushRouteInformation(routeInformation)) {
+          return true;
+        }
+      } catch (exception, stack) {
+        FlutterError.reportError(
+          FlutterErrorDetails(
+            exception: exception,
+            stack: stack,
+            library: 'widgets library',
+            context: ErrorDescription(
+              'while dispatching notifications for WidgetsBindingObserver.didPushRouteInformation',
+            ),
+          ),
+        );
       }
     }
     return false;
@@ -1275,7 +1519,20 @@ mixin WidgetsBinding
   void handleAppLifecycleStateChanged(AppLifecycleState state) {
     super.handleAppLifecycleStateChanged(state);
     for (final observer in List<WidgetsBindingObserver>.of(_observers)) {
-      observer.didChangeAppLifecycleState(state);
+      try {
+        observer.didChangeAppLifecycleState(state);
+      } catch (exception, stack) {
+        FlutterError.reportError(
+          FlutterErrorDetails(
+            exception: exception,
+            stack: stack,
+            library: 'widgets library',
+            context: ErrorDescription(
+              'while dispatching notifications for WidgetsBindingObserver.didChangeAppLifecycleState',
+            ),
+          ),
+        );
+      }
     }
   }
 
@@ -1283,7 +1540,20 @@ mixin WidgetsBinding
   void handleViewFocusChanged(ViewFocusEvent event) {
     super.handleViewFocusChanged(event);
     for (final observer in List<WidgetsBindingObserver>.of(_observers)) {
-      observer.didChangeViewFocus(event);
+      try {
+        observer.didChangeViewFocus(event);
+      } catch (exception, stack) {
+        FlutterError.reportError(
+          FlutterErrorDetails(
+            exception: exception,
+            stack: stack,
+            library: 'widgets library',
+            context: ErrorDescription(
+              'while dispatching notifications for WidgetsBindingObserver.didChangeViewFocus',
+            ),
+          ),
+        );
+      }
     }
   }
 
@@ -1291,7 +1561,20 @@ mixin WidgetsBinding
   void handleMemoryPressure() {
     super.handleMemoryPressure();
     for (final observer in List<WidgetsBindingObserver>.of(_observers)) {
-      observer.didHaveMemoryPressure();
+      try {
+        observer.didHaveMemoryPressure();
+      } catch (exception, stack) {
+        FlutterError.reportError(
+          FlutterErrorDetails(
+            exception: exception,
+            stack: stack,
+            library: 'widgets library',
+            context: ErrorDescription(
+              'while dispatching notifications for WidgetsBindingObserver.didHaveMemoryPressure',
+            ),
+          ),
+        );
+      }
     }
   }
 

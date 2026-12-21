@@ -19,7 +19,10 @@
 ///    for a catalog of all Cupertino widgets.
 ///  * [flutter.dev/widgets](https://docs.flutter.dev/ui/widgets)
 ///    for a catalog of commonly-used Flutter widgets.
-
+@Deprecated(
+  'Use package:cupertino_ui/cupertino_ui.dart instead. '
+  'This feature was deprecated after v3.47.0-0.0.pre.',
+)
 library cupertino;
 
 export 'src/cupertino/activity_indicator.dart';
@@ -49,6 +52,7 @@ export 'src/cupertino/list_section.dart';
 export 'src/cupertino/list_tile.dart';
 export 'src/cupertino/localizations.dart';
 export 'src/cupertino/magnifier.dart';
+export 'src/cupertino/menu_anchor.dart';
 export 'src/cupertino/nav_bar.dart';
 export 'src/cupertino/page_scaffold.dart';
 export 'src/cupertino/picker.dart';

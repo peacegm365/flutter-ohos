@@ -44,6 +44,9 @@ const EdgeInsetsGeometry _kUnalignedMenuMargin = EdgeInsetsDirectional.only(star
 /// A builder to customize dropdown buttons.
 ///
 /// Used by [DropdownButton.selectedItemBuilder].
+///
+/// The list of widgets returned by this builder must be exactly the same length
+/// as the [DropdownButton.items] list.
 typedef DropdownButtonBuilder = List<Widget> Function(BuildContext context);
 
 class _DropdownMenuPainter extends CustomPainter {
@@ -107,7 +110,6 @@ class _DropdownMenuPainter extends CustomPainter {
 // The widget that is the button wrapping the menu items.
 class _DropdownMenuItemButton<T> extends StatefulWidget {
   const _DropdownMenuItemButton({
-    super.key,
     this.padding,
     required this.route,
     required this.buttonRect,
@@ -246,7 +248,6 @@ class _DropdownMenuItemButtonState<T> extends State<_DropdownMenuItemButton<T>> 
 
 class _DropdownMenu<T> extends StatefulWidget {
   const _DropdownMenu({
-    super.key,
     this.padding,
     required this.route,
     required this.buttonRect,
@@ -255,7 +256,6 @@ class _DropdownMenu<T> extends StatefulWidget {
     required this.enableFeedback,
     this.borderRadius,
     required this.scrollController,
-    this.menuWidth,
     this.mouseCursor,
   });
 
@@ -267,7 +267,6 @@ class _DropdownMenu<T> extends StatefulWidget {
   final bool enableFeedback;
   final BorderRadius? borderRadius;
   final ScrollController scrollController;
-  final double? menuWidth;
   final MouseCursor? mouseCursor;
 
   @override
@@ -646,7 +645,6 @@ class _DropdownRoute<T> extends PopupRoute<_DropdownRouteResult<T>> {
 
 class _DropdownRoutePage<T> extends StatefulWidget {
   const _DropdownRoutePage({
-    super.key,
     required this.route,
     required this.constraints,
     this.items,
@@ -755,7 +753,7 @@ class _DropdownRoutePageState<T> extends State<_DropdownRoutePage<T>> {
 // selected item lines up with the vertical center of the dropdown button,
 // as closely as possible.
 class _MenuItem<T> extends SingleChildRenderObjectWidget {
-  const _MenuItem({super.key, required this.onLayout, required this.item}) : super(child: item);
+  const _MenuItem({required this.onLayout, required this.item}) : super(child: item);
 
   final ValueChanged<Size> onLayout;
   final DropdownMenuItem<T>? item;
@@ -1039,7 +1037,6 @@ class DropdownButton<T> extends StatefulWidget {
        _isEmpty = false;
 
   DropdownButton._formField({
-    super.key,
     required this.items,
     this.selectedItemBuilder,
     this.value,
@@ -1049,7 +1046,6 @@ class DropdownButton<T> extends StatefulWidget {
     this.onTap,
     this.elevation = 8,
     this.style,
-    this.underline,
     this.icon,
     this.iconDisabledColor,
     this.iconEnabledColor,
@@ -1057,7 +1053,6 @@ class DropdownButton<T> extends StatefulWidget {
     this.isDense = false,
     this.isExpanded = false,
     this.itemHeight = kMinInteractiveDimension,
-    this.menuWidth,
     this.focusColor,
     this.focusNode,
     this.autofocus = false,
@@ -1070,8 +1065,8 @@ class DropdownButton<T> extends StatefulWidget {
     this.barrierDismissible = true,
     this.mouseCursor,
     this.dropdownMenuItemMouseCursor,
-    required InputDecoration inputDecoration,
-    required bool isEmpty,
+    required InputDecoration this._inputDecoration,
+    required this._isEmpty,
   }) : assert(
          items == null ||
              items.isEmpty ||
@@ -1086,8 +1081,8 @@ class DropdownButton<T> extends StatefulWidget {
          'with the same value',
        ),
        assert(itemHeight == null || itemHeight >= kMinInteractiveDimension),
-       _inputDecoration = inputDecoration,
-       _isEmpty = isEmpty;
+       underline = null,
+       menuWidth = null;
 
   /// The list of items the user can select.
   ///
@@ -1157,6 +1152,9 @@ class DropdownButton<T> extends StatefulWidget {
   ///
   /// If this callback is null, the [DropdownMenuItem] from [items]
   /// that matches [value] will be displayed.
+  ///
+  /// The list of widgets returned by this builder must be exactly the same length
+  /// as the [items] list.
   final DropdownButtonBuilder? selectedItemBuilder;
 
   /// The z-coordinate at which to place the menu when open.
@@ -1395,7 +1393,6 @@ class _DropdownButtonState<T> extends State<DropdownButton<T>> with WidgetsBindi
 
   void _removeDropdownRoute() {
     _dropdownRoute?._dismiss();
-    _isMenuExpanded = false;
     _dropdownRoute = null;
     _lastOrientation = null;
   }
@@ -1499,6 +1496,11 @@ class _DropdownButtonState<T> extends State<DropdownButton<T>> with WidgetsBindi
     focusNode.requestFocus();
     navigator.push(_dropdownRoute!).then<void>((_DropdownRouteResult<T>? newValue) {
       _removeDropdownRoute();
+      if (mounted) {
+        setState(() {
+          _isMenuExpanded = false;
+        });
+      }
       if (!mounted || newValue == null) {
         return;
       }
@@ -1510,7 +1512,9 @@ class _DropdownButtonState<T> extends State<DropdownButton<T>> with WidgetsBindi
     });
 
     widget.onTap?.call();
-    _isMenuExpanded = true;
+    setState(() {
+      _isMenuExpanded = true;
+    });
   }
 
   // When isDense is true, reduce the height of this button from _kMenuItemHeight to
@@ -1573,9 +1577,19 @@ class _DropdownButtonState<T> extends State<DropdownButton<T>> with WidgetsBindi
     // We should explicitly type the items list to be a list of <Widget>,
     // otherwise, no explicit type adding items maybe trigger a crash/failure
     // when hint and selectedItemBuilder are provided.
-    final items = widget.selectedItemBuilder == null
-        ? (widget.items != null ? List<Widget>.of(widget.items!) : <Widget>[])
-        : List<Widget>.of(widget.selectedItemBuilder!(context));
+    final List<Widget> items;
+    if (widget.selectedItemBuilder != null) {
+      final List<Widget> selectedItems = widget.selectedItemBuilder!(context);
+      assert(
+        widget.items == null || selectedItems.length == widget.items!.length,
+        'The selectedItemBuilder must return a list of widgets with the same length as the items list.\n'
+        'Currently, selectedItemBuilder returns a list of length ${selectedItems.length}, '
+        'but items has length ${widget.items!.length}.',
+      );
+      items = List<Widget>.of(selectedItems);
+    } else {
+      items = widget.items != null ? List<Widget>.of(widget.items!) : <Widget>[];
+    }
 
     int? hintIndex;
     if (widget.hint != null || (!_enabled && widget.disabledHint != null)) {
@@ -1844,6 +1858,10 @@ class DropdownButtonFormField<T> extends FormField<T> {
          'with the same value',
        ),
        assert(itemHeight == null || itemHeight >= kMinInteractiveDimension),
+       assert(
+         errorBuilder == null || decoration?.errorText == null,
+         'Declaring both errorBuilder and decoration.errorText is not supported.',
+       ),
        decoration = decoration ?? const InputDecoration(),
        super(
          initialValue: initialValue ?? value,

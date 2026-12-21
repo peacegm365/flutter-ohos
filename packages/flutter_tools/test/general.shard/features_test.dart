@@ -28,6 +28,7 @@ void main() {
       expect(feature.name, 'example');
       expect(feature.environmentOverride, null);
       expect(feature.configSetting, null);
+      expect(feature.warningMessageOnDisable, null);
     });
 
     testWithoutContext('retrieves the correct setting for each branch', () {
@@ -122,6 +123,55 @@ void main() {
       overrides: <Type, Generator>{
         ProcessManager: FakeProcessManager.empty,
         FileSystem: createFsWithPubspec,
+      },
+    );
+
+    FileSystem createFsWithPubspecInParentDir() {
+      final FileSystem fs = MemoryFileSystem.test();
+      // Create pubspec.yaml in the root directory
+      fs.currentDirectory.childFile('pubspec.yaml').writeAsStringSync('''
+        flutter:
+          config:
+            enable-foo: true
+            enable-bar: false
+      ''');
+      // Create a subdirectory and set it as the current directory
+      final Directory subdir = fs.currentDirectory.childDirectory('lib').childDirectory('src');
+      subdir.createSync(recursive: true);
+      fs.currentDirectory = subdir;
+      return fs;
+    }
+
+    testUsingContext(
+      'FeatureFlags finds pubspec.yaml in parent directory when CWD is a subdirectory',
+      () {
+        // This test verifies that findProjectRoot is used to locate pubspec.yaml
+        // even when the current directory is a subdirectory of the project.
+        final FeatureFlags featureFlagsFromContext = featureFlags;
+
+        expect(
+          featureFlagsFromContext.isEnabled(
+            const Feature(
+              name: 'foo',
+              configSetting: 'enable-foo',
+              master: FeatureChannelSetting(available: true),
+            ),
+          ),
+          isTrue,
+          reason: 'enable-foo: true should be found in pubspec.yaml in parent directory',
+        );
+
+        expect(
+          featureFlagsFromContext.isEnabled(
+            const Feature.fullyEnabled(name: 'bar', configSetting: 'enable-bar'),
+          ),
+          isFalse,
+          reason: 'enable-bar: false should be found in pubspec.yaml in parent directory',
+        );
+      },
+      overrides: <Type, Generator>{
+        ProcessManager: FakeProcessManager.empty,
+        FileSystem: createFsWithPubspecInParentDir,
       },
     );
 
@@ -356,6 +406,30 @@ void main() {
       expect(
         swiftPackageManager,
         allOf(<Matcher>[
+          _onChannelIs('master', available: true, enabledByDefault: true),
+          _onChannelIs('stable', available: true, enabledByDefault: true),
+          _onChannelIs('beta', available: true, enabledByDefault: true),
+        ]),
+      );
+    });
+
+    test('can be configured', () {
+      expect(swiftPackageManager.configSetting, 'enable-swift-package-manager');
+      expect(swiftPackageManager.environmentOverride, 'FLUTTER_SWIFT_PACKAGE_MANAGER');
+      expect(swiftPackageManager.warningMessageOnDisable, kSwiftPackageManagerDisabledWarning);
+    });
+
+    test('forwards to isEnabled', () {
+      final checkFlags = _TestIsGetterForwarding(shouldInvoke: swiftPackageManager);
+      expect(checkFlags.isSwiftPackageManagerEnabled, isTrue);
+    });
+  });
+
+  group('macosArm64Only', () {
+    test('is available on all channels, disabled by default', () {
+      expect(
+        macOSArm64Only,
+        allOf(<Matcher>[
           _onChannelIs('master', available: true, enabledByDefault: false),
           _onChannelIs('stable', available: true, enabledByDefault: false),
           _onChannelIs('beta', available: true, enabledByDefault: false),
@@ -364,13 +438,59 @@ void main() {
     });
 
     test('can be configured', () {
-      expect(swiftPackageManager.configSetting, 'enable-swift-package-manager');
-      expect(swiftPackageManager.environmentOverride, 'FLUTTER_SWIFT_PACKAGE_MANAGER');
+      expect(macOSArm64Only.configSetting, 'enable-macos-arm64-only');
+      expect(macOSArm64Only.environmentOverride, 'FLUTTER_MACOS_ARM64_ONLY');
     });
 
     test('forwards to isEnabled', () {
-      final checkFlags = _TestIsGetterForwarding(shouldInvoke: swiftPackageManager);
-      expect(checkFlags.isSwiftPackageManagerEnabled, isTrue);
+      final checkFlags = _TestIsGetterForwarding(shouldInvoke: macOSArm64Only);
+      expect(checkFlags.isMacOSArm64OnlyEnabled, isTrue);
+    });
+  });
+
+  group('hcpp', () {
+    test('is available on all channels, enabled by default on master and beta', () {
+      expect(
+        hcpp,
+        allOf(<Matcher>[
+          _onChannelIs('master', available: true, enabledByDefault: true),
+          _onChannelIs('beta', available: true, enabledByDefault: true),
+          _onChannelIs('stable', available: true, enabledByDefault: false),
+        ]),
+      );
+    });
+
+    test('can be configured', () {
+      expect(hcpp.configSetting, 'enable-hcpp');
+      expect(hcpp.environmentOverride, 'FLUTTER_ENABLE_HCPP');
+    });
+
+    test('forwards to isEnabled', () {
+      final checkFlags = _TestIsGetterForwarding(shouldInvoke: hcpp);
+      expect(checkFlags.isHcppEnabled, isTrue);
+    });
+  });
+
+  group('Tool Extensions', () {
+    test('is available only on master', () {
+      expect(
+        toolExtensionsFeature,
+        allOf(<Matcher>[
+          _onChannelIs('master', available: true, enabledByDefault: false),
+          _onChannelIs('stable', available: false, enabledByDefault: false),
+          _onChannelIs('beta', available: false, enabledByDefault: false),
+        ]),
+      );
+    });
+
+    test('can be configured', () {
+      expect(toolExtensionsFeature.configSetting, 'enable-tool-extensions');
+      expect(toolExtensionsFeature.environmentOverride, 'FLUTTER_TOOL_EXTENSIONS');
+    });
+
+    test('forwards to isEnabled', () {
+      final checkFlags = _TestIsGetterForwarding(shouldInvoke: toolExtensionsFeature);
+      expect(checkFlags.isToolExtensionsEnabled, isTrue);
     });
   });
 }

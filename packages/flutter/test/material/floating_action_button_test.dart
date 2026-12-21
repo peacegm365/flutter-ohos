@@ -14,6 +14,7 @@ import 'package:flutter/foundation.dart' show kIsWeb;
 import 'package:flutter/material.dart';
 import 'package:flutter/rendering.dart';
 import 'package:flutter_test/flutter_test.dart';
+
 import '../widgets/feedback_tester.dart';
 import '../widgets/semantics_tester.dart';
 
@@ -115,7 +116,7 @@ void main() {
     // Test hover for tooltip.
     final TestGesture gesture = await tester.createGesture(kind: PointerDeviceKind.mouse);
     await gesture.addPointer();
-    addTearDown(() => gesture.removePointer());
+    addTearDown(gesture.removePointer);
     await gesture.moveTo(tester.getCenter(find.byType(FloatingActionButton)));
     await tester.pumpAndSettle();
 
@@ -145,7 +146,7 @@ void main() {
     // Test hover for tooltip.
     final TestGesture gesture = await tester.createGesture(kind: PointerDeviceKind.mouse);
     await gesture.addPointer();
-    addTearDown(() => gesture.removePointer());
+    addTearDown(gesture.removePointer);
     await tester.pumpAndSettle();
     await gesture.moveTo(tester.getCenter(find.byType(FloatingActionButton)));
     await tester.pumpAndSettle();
@@ -515,8 +516,7 @@ void main() {
             },
       ),
     );
-    await tester
-        .pump(); // this would fail if heroTag was the same on both FloatingActionButtons (see below).
+    await tester.pump(); // this would fail if heroTag was the same on both FloatingActionButtons (see below).
   });
 
   testWidgets('Floating Action Button heroTag - with duplicate', (WidgetTester tester) async {

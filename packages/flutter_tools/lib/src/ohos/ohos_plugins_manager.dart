@@ -21,7 +21,7 @@ const String kUseAbsolutePathOfHar = 'useAbsolutePathOfHar';
 
 /// 检查 ohos plugin 依赖
 Future<void> checkOhosPluginsDependencies(FlutterProject flutterProject) async {
-  final List<Plugin> plugins = (await findPlugins(flutterProject))
+  final List<Plugin> plugins = (await findPlugins(flutterProject, logger: globals.logger))
       .where((Plugin p) => p.platforms.containsKey(OhosPlugin.kConfigKey))
       .toList();
   final File packageFile =
@@ -65,7 +65,7 @@ Future<void> checkOhosPluginsDependencies(FlutterProject flutterProject) async {
 
 /// 添加到工程级 build-profile.json5 的 modules 中
 Future<void> addPluginsModules(FlutterProject flutterProject) async {
-  final List<Plugin> plugins = (await findPlugins(flutterProject))
+  final List<Plugin> plugins = (await findPlugins(flutterProject, logger: globals.logger))
       .where((Plugin p) => p.platforms.containsKey(OhosPlugin.kConfigKey))
       .toList();
   if (plugins.isEmpty) {
@@ -103,7 +103,7 @@ Future<void> addPluginsModules(FlutterProject flutterProject) async {
 
 /// 在工程级的的oh-package.json5里添加flutter_module以及plugins的配置
 Future<void> addFlutterModuleAndPluginsSrcOverrides(FlutterProject flutterProject) async {
-  final List<Plugin> plugins = (await findPlugins(flutterProject))
+  final List<Plugin> plugins = (await findPlugins(flutterProject, logger: globals.logger))
       .where((Plugin p) => p.platforms.containsKey(OhosPlugin.kConfigKey))
       .toList();
   if (plugins.isEmpty) {
@@ -134,7 +134,7 @@ Future<void> addFlutterModuleAndPluginsSrcOverrides(FlutterProject flutterProjec
 
 /// 添加到工程级 build-profile.json5 的 modules 中
 Future<void> removePluginsModules(FlutterProject flutterProject) async {
-  final List<Plugin> plugins = (await findPlugins(flutterProject))
+  final List<Plugin> plugins = (await findPlugins(flutterProject, logger: globals.logger))
       .where((Plugin p) => p.platforms.containsKey(OhosPlugin.kConfigKey))
       .toList();
   if (plugins.isEmpty) {
@@ -167,7 +167,7 @@ Future<void> removePluginsModules(FlutterProject flutterProject) async {
 
 /// 把flutter_module跟plugins的依赖写入工程级oh-package.json5里的overrides
 Future<void> addFlutterModuleAndPluginsOverrides(FlutterProject flutterProject) async {
-  final List<Plugin> plugins = (await findPlugins(flutterProject))
+  final List<Plugin> plugins = (await findPlugins(flutterProject, logger: globals.logger))
       .where((Plugin p) => p.platforms.containsKey(OhosPlugin.kConfigKey))
       .toList();
   if (plugins.isEmpty) {

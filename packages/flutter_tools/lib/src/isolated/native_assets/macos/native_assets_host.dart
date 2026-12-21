@@ -8,9 +8,12 @@ import 'package:code_assets/code_assets.dart';
 
 import '../../../base/common.dart';
 import '../../../base/file_system.dart';
-import '../../../base/io.dart';
+import '../../../base/process.dart';
 import '../../../build_info.dart';
+import '../../../build_system/targets/darwin.dart';
 import '../../../globals.dart' as globals;
+import '../native_assets.dart';
+import '../native_assets_manifest.dart';
 
 /// Create an `Info.plist` in [target] for a framework with a single dylib.
 ///
@@ -62,7 +65,8 @@ Future<void> createInfoPlist(String name, Directory target, {String? minimumIOSV
 /// arm64 ios simulator cannot be combined with a dylib targeting arm64
 /// ios device or macos arm64.
 Future<void> lipoDylibs(File target, List<File> sources) async {
-  final ProcessResult lipoResult = await globals.processManager.run(<String>[
+  final RunResult lipoResult = await globals.processUtils.run(<String>[
+    'xcrun',
     'lipo',
     '-create',
     '-output',
@@ -72,8 +76,6 @@ Future<void> lipoDylibs(File target, List<File> sources) async {
   if (lipoResult.exitCode != 0) {
     throwToolExit('Failed to create universal binary:\n${lipoResult.stderr}');
   }
-  globals.logger.printTrace(lipoResult.stdout as String);
-  globals.logger.printTrace(lipoResult.stderr as String);
 }
 
 /// Sets the install names in a dylib with a Mach-O format.
@@ -93,7 +95,8 @@ Future<void> setInstallNamesDylib(
   String newInstallName,
   Map<String, String> oldToNewInstallNames,
 ) async {
-  final ProcessResult setInstallNamesResult = await globals.processManager.run(<String>[
+  final RunResult setInstallNamesResult = await globals.processUtils.run(<String>[
+    'xcrun',
     'install_name_tool',
     '-id',
     newInstallName,
@@ -115,7 +118,8 @@ Future<void> setInstallNamesDylib(
 }
 
 Future<Set<String>> getInstallNamesDylib(File dylibFile) async {
-  final ProcessResult installNameResult = await globals.processManager.run(<String>[
+  final RunResult installNameResult = await globals.processUtils.run(<String>[
+    'xcrun',
     'otool',
     '-D',
     dylibFile.path,
@@ -126,12 +130,44 @@ Future<Set<String>> getInstallNamesDylib(File dylibFile) async {
 
   return <String>{
     for (final List<String> architectureSection in parseOtoolArchitectureSections(
-      installNameResult.stdout as String,
+      installNameResult.stdout,
     ).values)
       // For each architecture, a separate install name is reported, which are
       // not necessarily the same.
       architectureSection.single,
   };
+}
+
+/// Creates a dSYM bundle for a dylib.
+Future<void> dsymutilDylib(File dylibFile, String dsymPath) async {
+  final RunResult result = await globals.processUtils.run(<String>[
+    'xcrun',
+    'dsymutil',
+    dylibFile.path,
+    '-o',
+    dsymPath,
+  ]);
+  if (result.exitCode != 0) {
+    throwToolExit('dsymutil failed with exit code ${result.exitCode}');
+  }
+}
+
+/// Strips a dylib.
+///
+/// This is useful for release builds to reduce binary size.
+Future<void> stripDylib(File dylibFile) async {
+  final RunResult result = await globals.processUtils.run(<String>[
+    'xcrun',
+    'strip',
+    '-x', // Remove local symbols.
+    '-S', // Remove debugging symbol table.
+    dylibFile.path,
+  ]);
+  if (result.exitCode != 0) {
+    globals.logger.printError(result.stdout);
+    globals.logger.printError(result.stderr);
+    throwToolExit('strip failed with exit code ${result.exitCode}');
+  }
 }
 
 Future<void> codesignDylib(
@@ -143,6 +179,7 @@ Future<void> codesignDylib(
     codesignIdentity = '-';
   }
   final codesignCommand = <String>[
+    'xcrun',
     'codesign',
     '--force',
     '--sign',
@@ -153,16 +190,13 @@ Future<void> codesignDylib(
     ],
     target.path,
   ];
-  globals.logger.printTrace(codesignCommand.join(' '));
-  final ProcessResult codesignResult = await globals.processManager.run(codesignCommand);
+  final RunResult codesignResult = await globals.processUtils.run(codesignCommand);
   if (codesignResult.exitCode != 0) {
     throwToolExit(
       'Failed to code sign binary: exit code: ${codesignResult.exitCode} '
       '${codesignResult.stdout} ${codesignResult.stderr}',
     );
   }
-  globals.logger.printTrace(codesignResult.stdout as String);
-  globals.logger.printTrace(codesignResult.stderr as String);
 }
 
 /// Flutter expects `xcrun` to be on the path on macOS hosts.
@@ -186,7 +220,7 @@ Future<CCompilerConfig?> cCompilerConfigMacOS({required bool throwIfNotFound}) a
 
 /// Invokes `xcrun --find` to find the full path to [binaryName].
 Future<Uri?> _findXcrunBinary(String binaryName, bool throwIfNotFound) async {
-  final ProcessResult xcrunResult = await globals.processManager.run(<String>[
+  final RunResult xcrunResult = await globals.processUtils.run(<String>[
     'xcrun',
     '--find',
     binaryName,
@@ -198,7 +232,7 @@ Future<Uri?> _findXcrunBinary(String binaryName, bool throwIfNotFound) async {
       return null;
     }
   }
-  return Uri.file((xcrunResult.stdout as String).trim());
+  return Uri.file(xcrunResult.stdout.trim());
 }
 
 /// Converts [fileName] into a suitable framework name.
@@ -233,7 +267,7 @@ Uri frameworkUri(String fileName, Set<String> alreadyTakenNames) {
   if (isDylib && fileName.startsWith('lib')) {
     fileName = fileName.replaceFirst('lib', '');
   }
-  fileName = fileName.replaceAll(RegExp(r'[^A-Za-z0-9_-]'), '');
+  fileName = fileName.replaceAll(RegExp(r'[^A-Za-z0-9._-]'), ''); // Allow period chars in framework names, as per Apple's syntax rules (fixes issue https://github.com/dart-lang/native/issues/3268#issue-4152803855)
   if (alreadyTakenNames.contains(fileName)) {
     final prefixName = fileName;
     for (var i = 1; i < 1000; i++) {
@@ -249,6 +283,17 @@ Uri frameworkUri(String fileName, Set<String> alreadyTakenNames) {
   alreadyTakenNames.add(fileName);
   return Uri(path: '$fileName.framework/$fileName');
 }
+
+/// The install name stamped into the framework bundled at [frameworkUri], which
+/// is also the name it has to be loaded with at runtime.
+///
+/// `dlopen` recognizes a library it has already loaded by the name it is opened
+/// with, and only falls back to identifying the file on disk when that name
+/// matches no install name it knows. A rebuild replaces that file underneath a
+/// debug instance that is still running, so opening an asset by anything other
+/// than its install name maps a second copy of it into the process, and the two
+/// copies do not share the library's global state.
+String frameworkInstallName(Uri frameworkUri) => '@rpath/${frameworkUri.path}';
 
 Map<Architecture?, List<String>> parseOtoolArchitectureSections(String output) {
   // The output of `otool -D`, for example, looks like below. For each
@@ -297,4 +342,85 @@ Map<Architecture?, List<String>> parseOtoolArchitectureSections(String output) {
   }
 
   return architectureSections;
+}
+
+/// Computes the [FlutterCodeAssetTargetLocation] for each [FlutterCodeAsset] on
+/// Apple platforms (macOS and iOS).
+///
+/// On macOS and iOS, architecture-specific binaries for the same Asset ID are
+/// combined into a single "fat" (universal) binary using `lipo`. This function
+/// ensures that all assets with the same ID map to the same framework location.
+///
+/// If different architectures for the same Asset ID have different framework
+/// names, a warning is issued, and the name of the first encountered
+/// architecture is used.
+Map<FlutterCodeAsset, FlutterCodeAssetTargetLocation> assetTargetLocationsApple(
+  List<FlutterCodeAsset> nativeAssets, {
+  Uri? absolutePath,
+}) {
+  final alreadyTakenNamesPerArch = <Architecture, Set<String>>{};
+  final idToLocation = <String, FlutterCodeAssetTargetLocation>{};
+  final result = <FlutterCodeAsset, FlutterCodeAssetTargetLocation>{};
+
+  for (final asset in nativeAssets) {
+    final String assetId = asset.codeAsset.id;
+    final FlutterCodeAssetTargetLocation? existingLocation = idToLocation[assetId];
+    final Set<String> alreadyTakenNames = alreadyTakenNamesPerArch.putIfAbsent(
+      asset.architecture,
+      () => <String>{},
+    );
+    final FlutterCodeAssetTargetLocation currentLocation = targetLocationForCodeAsset(asset, (
+      FlutterCodeAsset asset,
+    ) {
+      final String fileName = asset.codeAsset.file!.pathSegments.last;
+      if (absolutePath != null) {
+        // Flutter tester needs full host paths.
+        return FlutterCodeAssetTargetLocation(
+          runtimePath: NativeAssetAbsolutePath.fromFileUri(absolutePath.resolve(fileName)),
+          bundlePath: Uri(path: fileName),
+        );
+      }
+      final Uri bundlePath = frameworkUri(fileName, alreadyTakenNames);
+      return FlutterCodeAssetTargetLocation(
+        runtimePath: NativeAssetAbsolutePath(frameworkInstallName(bundlePath)),
+        bundlePath: bundlePath,
+      );
+    });
+
+    if (existingLocation != null &&
+        existingLocation.bundlePath != null &&
+        currentLocation.bundlePath != null &&
+        existingLocation.bundlePath != currentLocation.bundlePath) {
+      final String existingName = existingLocation.bundlePath!.pathSegments.first;
+      final String currentName = currentLocation.bundlePath!.pathSegments.first;
+      printXcodeWarning(
+        'Code asset "$assetId" has different framework names for '
+        'different architectures. Picking "$existingName" and '
+        'ignoring "$currentName". This is likely an issue in the '
+        'package providing the asset. Please report this to the '
+        'package maintainers and ensure the "build.dart" hook '
+        'produces consistent filenames.',
+      );
+    }
+
+    final FlutterCodeAssetTargetLocation location = existingLocation ?? currentLocation;
+    idToLocation[assetId] = location;
+    result[asset] = location;
+  }
+  return result;
+}
+
+/// Groups bundled native assets by their target bundle [Uri] for universal
+/// binary (`lipo`) creation on macOS and iOS.
+Map<Uri, List<FlutterCodeAsset>> fatAssetTargetLocations(
+  Map<FlutterCodeAsset, FlutterCodeAssetTargetLocation> assetTargetLocations,
+) {
+  final result = <Uri, List<FlutterCodeAsset>>{};
+  for (final MapEntry<FlutterCodeAsset, FlutterCodeAssetTargetLocation>(key: asset, value: location)
+      in assetTargetLocations.entries) {
+    if (location.bundlePath case final Uri bundlePath) {
+      (result[bundlePath] ??= <FlutterCodeAsset>[]).add(asset);
+    }
+  }
+  return result;
 }

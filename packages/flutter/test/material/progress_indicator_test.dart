@@ -2,15 +2,10 @@
 // Use of this source code is governed by a BSD-style license that can be
 // found in the LICENSE file.
 
-// no-shuffle:
-//   //TODO(gspencergoog): Remove this tag once this test's state leaks/test
-//   dependencies have been fixed.
-//   https://github.com/flutter/flutter/issues/85160
-//   Fails with "flutter test --test-randomize-ordering-seed=456"
 // reduced-test-set:
 //   This file is run as part of a reduced test set in CI on Mac and Windows
 //   machines.
-@Tags(<String>['reduced-test-set', 'no-shuffle'])
+@Tags(<String>['reduced-test-set'])
 library;
 
 import 'dart:ui' as ui;
@@ -1944,9 +1939,8 @@ void main() {
       MaterialApp(
         home: Material(
           child: Center(
-            child: SizedBox(
-              width: 200,
-              height: 200,
+            child: SizedBox.square(
+              dimension: 200.0,
               child: AnimatedBuilder(
                 animation: controller,
                 builder: (BuildContext context, Widget? child) {
@@ -2065,6 +2059,44 @@ void main() {
     expect(
       tester.getSemantics(find.byType(RefreshProgressIndicator)),
       matchesSemantics(value: '0', textDirection: TextDirection.ltr),
+    );
+
+    handle.dispose();
+  });
+
+  testWidgets('CircularProgressIndicator with non-numeric semanticsValue does not crash', (
+    WidgetTester tester,
+  ) async {
+    final SemanticsHandle handle = tester.ensureSemantics();
+
+    await tester.pumpWidget(
+      const MaterialApp(
+        home: Scaffold(body: CircularProgressIndicator(value: 0.5, semanticsValue: '50%')),
+      ),
+    );
+
+    expect(
+      tester.getSemantics(find.byType(CircularProgressIndicator)),
+      matchesSemantics(value: '50%', textDirection: TextDirection.ltr),
+    );
+
+    handle.dispose();
+  });
+
+  testWidgets('LinearProgressIndicator with non-numeric semanticsValue does not crash', (
+    WidgetTester tester,
+  ) async {
+    final SemanticsHandle handle = tester.ensureSemantics();
+
+    await tester.pumpWidget(
+      const MaterialApp(
+        home: Scaffold(body: LinearProgressIndicator(value: 0.5, semanticsValue: '50%')),
+      ),
+    );
+
+    expect(
+      tester.getSemantics(find.byType(LinearProgressIndicator)),
+      matchesSemantics(value: '50%', textDirection: TextDirection.ltr),
     );
 
     handle.dispose();

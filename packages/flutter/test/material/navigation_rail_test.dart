@@ -4037,6 +4037,7 @@ void main() {
       const trailingKey = Key('trailing');
       tester.view.physicalSize = const Size(800, 600);
       tester.view.devicePixelRatio = 1.0;
+      addTearDown(tester.view.reset);
       await tester.pumpWidget(
         MaterialApp(
           home: Builder(
@@ -4091,6 +4092,7 @@ void main() {
     const trailingKey = Key('trailing');
     tester.view.physicalSize = const Size(800, 600);
     tester.view.devicePixelRatio = 1.0;
+    addTearDown(tester.view.reset);
     await tester.pumpWidget(
       MaterialApp(
         home: Builder(
@@ -6145,6 +6147,27 @@ void main() {
     );
     expect(tester.getSize(find.byType(NavigationRail)), Size.zero);
   });
+
+  testWidgets('NavigationRail respects mainAxisAlignment', (WidgetTester tester) async {
+    await _pumpNavigationRail(
+      tester,
+      navigationRail: NavigationRail(
+        mainAxisAlignment: MainAxisAlignment.spaceEvenly,
+        selectedIndex: 0,
+        destinations: _destinations(),
+      ),
+    );
+
+    // Find the exact column by checking both alignment and size
+    final Finder columnFinder = find.byWidgetPredicate(
+      (Widget widget) =>
+          widget is Column &&
+          widget.mainAxisAlignment == MainAxisAlignment.spaceEvenly &&
+          widget.mainAxisSize == MainAxisSize.max,
+    );
+
+    expect(columnFinder, findsOneWidget);
+  });
 }
 
 TestSemantics _expectedSemantics({bool scrollable = false}) {
@@ -6337,9 +6360,7 @@ double? _labelOpacity(WidgetTester tester, String text) {
   }
 
   final FadeTransition fadeTransitionWidget = tester.widget<FadeTransition>(
-    find
-        .ancestor(of: find.text(text), matching: find.byType(FadeTransition))
-        .first, // first because there's also a FadeTransition from the MaterialPageRoute, which is up the tree
+    find.ancestor(of: find.text(text), matching: find.byType(FadeTransition)).first, // first because there's also a FadeTransition from the MaterialPageRoute, which is up the tree
   );
   return fadeTransitionWidget.opacity.value;
 }

@@ -15,6 +15,8 @@ import 'base/user_messages.dart';
 import 'custom_devices/custom_device.dart';
 import 'custom_devices/custom_devices_config.dart';
 import 'device.dart';
+import 'experimental/extension_device_manager.dart';
+import 'experimental/extension_manager.dart';
 import 'features.dart';
 import 'ios/devices.dart';
 import 'ios/ios_workflow.dart';
@@ -42,12 +44,10 @@ class FlutterDeviceManager extends DeviceManager {
     required ProcessManager processManager,
     required FileSystem fileSystem,
     required AndroidSdk? androidSdk,
-    required HarmonySdk? ohosSdk,
     required FeatureFlags featureFlags,
     required IOSSimulatorUtils iosSimulatorUtils,
     required XCDevice xcDevice,
     required AndroidWorkflow androidWorkflow,
-    required OhosWorkflow ohosWorkflow,
     required IOSWorkflow iosWorkflow,
     required FlutterVersion flutterVersion,
     required Artifacts artifacts,
@@ -56,7 +56,10 @@ class FlutterDeviceManager extends DeviceManager {
     required OperatingSystemUtils operatingSystemUtils,
     required WindowsWorkflow windowsWorkflow,
     required CustomDevicesConfig customDevicesConfig,
+    required HarmonySdk? ohosSdk,
+    required OhosWorkflow ohosWorkflow,
     required TestCompilerNativeAssetsBuilder? nativeAssetsBuilder,
+    ExtensionManager? extensionManager,
   }) : deviceDiscoverers = <DeviceDiscovery>[
          AndroidDevices(
            logger: logger,
@@ -68,13 +71,13 @@ class FlutterDeviceManager extends DeviceManager {
            userMessages: userMessages,
          ),
          OhosDevices(
+           ohosWorkflow: ohosWorkflow,
+           processManager: processManager,
            logger: logger,
            ohosSdk: ohosSdk,
-           processManager: processManager,
            fileSystem: fileSystem,
            platform: platform,
            userMessages: userMessages,
-           ohosWorkflow: ohosWorkflow,
          ),
          IOSDevices(
            platform: platform,
@@ -89,6 +92,7 @@ class FlutterDeviceManager extends DeviceManager {
            processManager: processManager,
            logger: logger,
            artifacts: artifacts,
+           platform: platform,
            nativeAssetsBuilder: nativeAssetsBuilder,
          ),
          MacOSDevices(
@@ -135,6 +139,8 @@ class FlutterDeviceManager extends DeviceManager {
            logger: logger,
            config: customDevicesConfig,
          ),
+         if (extensionManager != null)
+           ExtensionDevices(extensionManager: extensionManager, logger: logger),
        ];
 
   @override

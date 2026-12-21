@@ -8,8 +8,8 @@
 library;
 
 import 'package:flutter/foundation.dart';
-import 'package:flutter/material.dart';
 import 'package:flutter/rendering.dart';
+import 'package:flutter/widgets.dart';
 import 'package:flutter_test/flutter_test.dart';
 
 import '../rendering/rendering_tester.dart' show TestCallbackPainter, TestClipPaintingContext;
@@ -365,45 +365,43 @@ void main() {
   });
 
   group('layout', () {
-    testWidgets(
-      'Flings with high velocity should not break the children lower and upper limits',
-      (WidgetTester tester) async {
-        // Regression test for https://github.com/flutter/flutter/issues/112526
-        final controller = FixedExtentScrollController();
-        addTearDown(controller.dispose);
+    testWidgets('Flings with high velocity should not break the children lower and upper limits', (
+      WidgetTester tester,
+    ) async {
+      // Regression test for https://github.com/flutter/flutter/issues/112526
+      final controller = FixedExtentScrollController();
+      addTearDown(controller.dispose);
 
-        Widget buildFrame() {
-          return Directionality(
-            textDirection: TextDirection.ltr,
-            child: ListWheelScrollView.useDelegate(
-              physics: const FixedExtentScrollPhysics(),
-              controller: controller,
-              itemExtent: 400.0,
-              onSelectedItemChanged: (_) {},
-              childDelegate: ListWheelChildBuilderDelegate(
-                builder: (BuildContext context, int index) {
-                  if (index < 0 || index > 5) {
-                    return null;
-                  }
-                  return SizedBox(width: 400.0, height: 400.0, child: Text(index.toString()));
-                },
-              ),
+      Widget buildFrame() {
+        return Directionality(
+          textDirection: TextDirection.ltr,
+          child: ListWheelScrollView.useDelegate(
+            physics: const FixedExtentScrollPhysics(),
+            controller: controller,
+            itemExtent: 400.0,
+            onSelectedItemChanged: (_) {},
+            childDelegate: ListWheelChildBuilderDelegate(
+              builder: (BuildContext context, int index) {
+                if (index < 0 || index > 5) {
+                  return null;
+                }
+                return SizedBox(width: 400.0, height: 400.0, child: Text(index.toString()));
+              },
             ),
-          );
-        }
+          ),
+        );
+      }
 
-        await tester.pumpWidget(buildFrame());
-        expect(tester.renderObject(find.text('0')).attached, true);
-        expect(tester.renderObject(find.text('1')).attached, true);
-        expect(find.text('2'), findsNothing);
-        expect(controller.selectedItem, 0);
+      await tester.pumpWidget(buildFrame());
+      expect(tester.renderObject(find.text('0')).attached, true);
+      expect(tester.renderObject(find.text('1')).attached, true);
+      expect(find.text('2'), findsNothing);
+      expect(controller.selectedItem, 0);
 
-        // Flings with high velocity and stop at the child boundary.
-        await tester.fling(find.byType(ListWheelScrollView), const Offset(0.0, 40000.0), 8000.0);
-        expect(controller.selectedItem, 0);
-      },
-      variant: TargetPlatformVariant(TargetPlatform.values.toSet()),
-    );
+      // Flings with high velocity and stop at the child boundary.
+      await tester.fling(find.byType(ListWheelScrollView), const Offset(0.0, 40000.0), 8000.0);
+      expect(controller.selectedItem, 0);
+    }, variant: TargetPlatformVariant(TargetPlatform.values.toSet()));
 
     // Regression test for https://github.com/flutter/flutter/issues/90953
     testWidgets('ListWheelScrollView childDelegate update test 2', (WidgetTester tester) async {
@@ -1721,9 +1719,8 @@ void main() {
               itemExtent: 100.0,
               children: outerChildren = List<Widget>.generate(10, (int i) {
                 return Center(
-                  child: innerChildren[i] = SizedBox(
-                    height: 50.0,
-                    width: 50.0,
+                  child: innerChildren[i] = SizedBox.square(
+                    dimension: 50.0,
                     child: Text('Item $i'),
                   ),
                 );
@@ -1839,9 +1836,8 @@ void main() {
               itemExtent: 100.0,
               children: outerChildren = List<Widget>.generate(10, (int i) {
                 return Center(
-                  child: innerChildren[i] = SizedBox(
-                    height: 50.0,
-                    width: 50.0,
+                  child: innerChildren[i] = SizedBox.square(
+                    dimension: 50.0,
                     child: Text('Item $i'),
                   ),
                 );
@@ -1899,9 +1895,8 @@ void main() {
                     onTap: () {
                       tappedChildren.add(index);
                     },
-                    child: SizedBox(
-                      width: 100,
-                      height: 100,
+                    child: SizedBox.square(
+                      dimension: 100.0,
                       child: CustomPaint(
                         painter: TestCallbackPainter(
                           onPaint: () {
@@ -1988,9 +1983,8 @@ void main() {
                             onTap: () {
                               tappedChildren.add(index);
                             },
-                            child: SizedBox(
-                              width: 55,
-                              height: 55,
+                            child: SizedBox.square(
+                              dimension: 55,
                               child: CustomPaint(
                                 painter: TestCallbackPainter(
                                   onPaint: () {
@@ -2040,13 +2034,15 @@ void main() {
   });
 
   // This is a regression test for https://github.com/flutter/flutter/issues/140780.
+  // and https://github.com/flutter/flutter/issues/6537.
   testWidgets(
-    'ListWheelScrollView in an AnimatedContainer with zero height does not throw an error',
+    'ListWheelScrollView in an AnimatedContainer with zero width and height does not throw an error',
     (WidgetTester tester) async {
       await tester.pumpWidget(
-        MaterialApp(
-          home: Scaffold(
-            body: AnimatedContainer(
+        TestWidgetsApp(
+          home: Align(
+            child: AnimatedContainer(
+              width: 0,
               height: 0,
               duration: Duration.zero,
               child: ListWheelScrollView(
@@ -2059,6 +2055,8 @@ void main() {
       );
 
       expect(tester.takeException(), isNull);
+      expect(tester.getSize(find.byType(ListWheelScrollView)), Size.zero);
+      expect(tester.getSize(find.byType(ListWheelViewport)), Size.zero);
     },
   );
 }

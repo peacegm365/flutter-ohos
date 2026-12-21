@@ -2,6 +2,8 @@
 // Use of this source code is governed by a BSD-style license that can be
 // found in the LICENSE file.
 
+import 'dart:io' as io;
+
 import 'package:code_assets/code_assets.dart';
 import 'package:file/file.dart';
 import 'package:file/memory.dart';
@@ -15,6 +17,7 @@ import 'package:flutter_tools/src/build_system/build_system.dart';
 import 'package:flutter_tools/src/globals.dart' as globals;
 import 'package:flutter_tools/src/isolated/native_assets/linux/native_assets.dart';
 import 'package:flutter_tools/src/isolated/native_assets/native_assets.dart';
+import 'package:test/fake.dart';
 
 import '../../../src/common.dart';
 import '../../../src/context.dart';
@@ -47,7 +50,10 @@ void main() {
 
   testUsingContext(
     'does not throw if clang not present but no native assets present',
-    overrides: <Type, Generator>{ProcessManager: () => FakeProcessManager.empty()},
+    overrides: <Type, Generator>{
+      ProcessManager: () => FakeProcessManager.empty(),
+      FileSystem: () => fileSystem,
+    },
     () async {
       final File packageConfig = environment.projectDir.childFile('.dart_tool/package_config.json');
       await packageConfig.create(recursive: true);
@@ -58,10 +64,13 @@ void main() {
         projectUri: projectUri,
         fileSystem: fileSystem,
         buildRunner: _BuildRunnerWithoutClang(),
+        buildCodeAssets: BuildCodeAssetsOptions(appBuildDirectory: environment.outputDir),
+        buildDataAssets: true,
+        recordedUsesFile: null,
       );
       expect(
         (globals.logger as BufferLogger).traceText,
-        isNot(contains('Building native assets for ')),
+        isNot(contains('Running build hooks for ')),
       );
     },
   );
@@ -69,95 +78,274 @@ void main() {
   // This logic is mocked in the other tests to avoid having test order
   // randomization causing issues with what processes are invoked.
   // Exercise the parsing of the process output in this separate test.
-  testUsingContext(
-    'cCompilerConfigLinux',
-    overrides: <Type, Generator>{
-      ProcessManager: () => FakeProcessManager.list(<FakeCommand>[
-        const FakeCommand(
-          command: <Pattern>['which', 'clang++'],
-          stdout: '''
-/some/path/to/clang++
-''', // Newline at the end of the string.
+  testWithoutContext('cCompilerConfigLinux', () async {
+    if (!const LocalPlatform().isLinux) {
+      return;
+    }
+
+    await fileSystem.directory('/some/path/to/').create(recursive: true);
+    await fileSystem.file('/some/path/to/clang++').create();
+    await fileSystem.file('/some/path/to/clang').create();
+    await fileSystem.file('/some/path/to/llvm-ar').create();
+    await fileSystem.file('/some/path/to/ld.lld').create();
+
+    await environment.outputDir.childFile('CMakeCache.txt').writeAsString('''
+//CXX compiler
+CMAKE_CXX_COMPILER:FILEPATH=/some/path/to/clang++
+
+//LLVM archiver
+CMAKE_AR:FILEPATH=/some/path/to/llvm-ar
+
+CMAKE_LINKER:FILEPATH=/some/path/to/ld.lld
+''');
+
+    final CCompilerConfig result = (await cCompilerConfigLinux(
+      cmakeDirectory: environment.outputDir,
+    ))!;
+    expect(result.compiler, Uri.file('/some/path/to/clang'));
+    expect(result.archiver, Uri.file('/some/path/to/llvm-ar'));
+    expect(result.linker, Uri.file('/some/path/to/ld.lld'));
+  });
+
+  testWithoutContext('cCompilerConfigLinux gcc linker', () async {
+    if (!const LocalPlatform().isLinux) {
+      return;
+    }
+
+    await fileSystem.directory('/some/path/to/').create(recursive: true);
+    await fileSystem.file('/some/path/to/clang++').create();
+    await fileSystem.file('/some/path/to/clang').create();
+    await fileSystem.directory('/usr/bin/').create(recursive: true);
+    await fileSystem.file('/usr/bin/ar').create();
+    await fileSystem.file('/usr/bin/ld').create();
+
+    await environment.outputDir.childFile('CMakeCache.txt').writeAsString('''
+//CXX compiler
+CMAKE_CXX_COMPILER:FILEPATH=/some/path/to/clang++
+
+//LLVM archiver
+CMAKE_AR:FILEPATH=/usr/bin/ar
+
+CMAKE_LINKER:FILEPATH=/usr/bin/ld
+''');
+
+    final CCompilerConfig result = (await cCompilerConfigLinux(
+      cmakeDirectory: environment.outputDir,
+    ))!;
+    expect(result.compiler, Uri.file('/some/path/to/clang'));
+    expect(result.archiver, Uri.file('/usr/bin/ar'));
+    expect(result.linker, Uri.file('/usr/bin/ld'));
+  });
+
+  testWithoutContext('cCompilerConfigLinux missing CMakeCache', () async {
+    if (!const LocalPlatform().isLinux) {
+      return;
+    }
+
+    expect(cCompilerConfigLinux(cmakeDirectory: environment.buildDir), throwsA(isA<ToolExit>()));
+  });
+
+  testWithoutContext('cCompilerConfigLinux missing entry', () async {
+    if (!const LocalPlatform().isLinux) {
+      return;
+    }
+
+    await environment.outputDir.childFile('CMakeCache.txt').writeAsString('''
+//CMAKE_CXX_COMPILER:FILEPATH=/some/path/to/clang++
+//CMAKE_AR:FILEPATH=/some/path/to/llvm-ar
+# CMAKE_LINKER:FILEPATH=/some/path/to/ld.lld
+''');
+
+    expect(cCompilerConfigLinux(cmakeDirectory: environment.outputDir), throwsA(isA<ToolExit>()));
+  });
+
+  testWithoutContext('cCompilerConfigLinux invalid paths', () async {
+    if (!const LocalPlatform().isLinux) {
+      return;
+    }
+
+    await environment.outputDir.childFile('CMakeCache.txt').writeAsString('''
+CMAKE_CXX_COMPILER:FILEPATH=/some/path/to/clang++
+CMAKE_AR:FILEPATH=/some/path/to/llvm-ar
+CMAKE_LINKER:FILEPATH=/some/path/to/ld.lld
+''');
+
+    expect(cCompilerConfigLinux(cmakeDirectory: environment.outputDir), throwsA(isA<ToolExit>()));
+  });
+
+  testWithoutContext('cCompilerConfigLinux with missing binaries when not required', () async {
+    if (!const LocalPlatform().isLinux) {
+      return;
+    }
+
+    await fileSystem.file('/a/path/to/clang++').create(recursive: true);
+    expect(cCompilerConfigLinux(), completes);
+  });
+
+  testWithoutContext(
+    'cCompilerConfigLinux missing CMakeCache and throwIfNotFound: false',
+    () async {
+      if (!const LocalPlatform().isLinux) {
+        return;
+      }
+
+      final CCompilerConfig? result = await cCompilerConfigLinux(
+        cmakeDirectory: environment.buildDir,
+        throwIfNotFound: false,
+      );
+      expect(result, isNull);
+    },
+  );
+
+  testWithoutContext('cCompilerConfigLinux missing entry and throwIfNotFound: false', () async {
+    if (!const LocalPlatform().isLinux) {
+      return;
+    }
+
+    await environment.outputDir.childFile('CMakeCache.txt').writeAsString('''
+//CMAKE_CXX_COMPILER:FILEPATH=/some/path/to/clang++
+//CMAKE_AR:FILEPATH=/some/path/to/llvm-ar
+# CMAKE_LINKER:FILEPATH=/some/path/to/ld.lld
+''');
+
+    final CCompilerConfig? result = await cCompilerConfigLinux(
+      cmakeDirectory: environment.outputDir,
+      throwIfNotFound: false,
+    );
+    expect(result, isNull);
+  });
+
+  testWithoutContext('cCompilerConfigLinux invalid paths and throwIfNotFound: false', () async {
+    if (!const LocalPlatform().isLinux) {
+      return;
+    }
+
+    await environment.outputDir.childFile('CMakeCache.txt').writeAsString('''
+CMAKE_CXX_COMPILER:FILEPATH=/some/path/to/clang++
+CMAKE_AR:FILEPATH=/some/path/to/llvm-ar
+CMAKE_LINKER:FILEPATH=/some/path/to/ld.lld
+''');
+
+    final CCompilerConfig? result = await cCompilerConfigLinux(
+      cmakeDirectory: environment.outputDir,
+      throwIfNotFound: false,
+    );
+    expect(result, isNull);
+  });
+
+  testWithoutContext(
+    'cCompilerConfigLinux FileSystemException on resolveSymbolicLinks and throwIfNotFound: false',
+    () async {
+      if (!const LocalPlatform().isLinux) {
+        return;
+      }
+
+      final throwingFileSystem = _ThrowingResolveFileSystem(
+        fileSystem,
+        '${environment.outputDir.path}/mock_clang++',
+      );
+      await environment.outputDir.childFile('CMakeCache.txt').writeAsString('''
+CMAKE_CXX_COMPILER:FILEPATH=${environment.outputDir.path}/mock_clang++
+CMAKE_AR:FILEPATH=/some/path/to/llvm-ar
+CMAKE_LINKER:FILEPATH=/some/path/to/ld.lld
+''');
+
+      // Create the file so requireTool passes existsSync()
+      await environment.outputDir.childFile('mock_clang++').create();
+
+      final CCompilerConfig? result = await cCompilerConfigLinux(
+        cmakeDirectory: _FakeDirectory(throwingFileSystem, environment.outputDir.path),
+        throwIfNotFound: false,
+      );
+      expect(result, isNull);
+    },
+  );
+
+  testWithoutContext(
+    'cCompilerConfigLinux FileSystemException on resolveSymbolicLinks and throwIfNotFound: true',
+    () async {
+      if (!const LocalPlatform().isLinux) {
+        return;
+      }
+
+      final throwingFileSystem = _ThrowingResolveFileSystem(
+        fileSystem,
+        '${environment.outputDir.path}/mock_clang++',
+      );
+      await environment.outputDir.childFile('CMakeCache.txt').writeAsString('''
+CMAKE_CXX_COMPILER:FILEPATH=${environment.outputDir.path}/mock_clang++
+CMAKE_AR:FILEPATH=/some/path/to/llvm-ar
+CMAKE_LINKER:FILEPATH=/some/path/to/ld.lld
+''');
+
+      // Create the file so requireTool passes existsSync()
+      await environment.outputDir.childFile('mock_clang++').create();
+
+      expect(
+        cCompilerConfigLinux(
+          cmakeDirectory: _FakeDirectory(throwingFileSystem, environment.outputDir.path),
         ),
-      ]),
-      FileSystem: () => fileSystem,
-    },
-    () async {
-      if (!const LocalPlatform().isLinux) {
-        return;
-      }
-
-      await fileSystem.directory('/some/path/to/').create(recursive: true);
-      await fileSystem.file('/some/path/to/clang++').create();
-      await fileSystem.file('/some/path/to/clang').create();
-      await fileSystem.file('/some/path/to/llvm-ar').create();
-      await fileSystem.file('/some/path/to/ld.lld').create();
-
-      final CCompilerConfig result = (await cCompilerConfigLinux(throwIfNotFound: true))!;
-      expect(result.compiler, Uri.file('/some/path/to/clang'));
-    },
-  );
-
-  testUsingContext(
-    'cCompilerConfigLinux using differing binary names for ld and ar',
-    overrides: <Type, Generator>{
-      ProcessManager: () => FakeProcessManager.list(<FakeCommand>[
-        const FakeCommand(command: <Pattern>['which', 'clang++'], stdout: '/path/to/clang++'),
-      ]),
-      FileSystem: () => fileSystem,
-    },
-    () async {
-      if (!const LocalPlatform().isLinux) {
-        return;
-      }
-
-      for (final execName in ['clang++', 'clang', 'ar', 'ld']) {
-        await fileSystem.file('/path/to/$execName').create(recursive: true);
-      }
-
-      final CCompilerConfig result = (await cCompilerConfigLinux(throwIfNotFound: true))!;
-      expect(result.linker, Uri.file('/path/to/ld'));
-      expect(result.compiler, Uri.file('/path/to/clang'));
-      expect(result.archiver, Uri.file('/path/to/ar'));
-    },
-  );
-
-  testUsingContext(
-    'cCompilerConfigLinux with missing binaries when required',
-    overrides: <Type, Generator>{
-      ProcessManager: () => FakeProcessManager.list(<FakeCommand>[
-        const FakeCommand(command: <Pattern>['which', 'clang++'], stdout: '/a/path/to/clang++'),
-      ]),
-      FileSystem: () => fileSystem,
-    },
-    () async {
-      if (!const LocalPlatform().isLinux) {
-        return;
-      }
-
-      await fileSystem.file('/a/path/to/clang++').create(recursive: true);
-
-      expect(cCompilerConfigLinux(throwIfNotFound: true), throwsA(isA<ToolExit>()));
-    },
-  );
-
-  testUsingContext(
-    'cCompilerConfigLinux with missing binaries when not required',
-    overrides: <Type, Generator>{
-      ProcessManager: () => FakeProcessManager.list(<FakeCommand>[
-        const FakeCommand(command: <Pattern>['which', 'clang++'], stdout: '/a/path/to/clang++'),
-      ]),
-      FileSystem: () => fileSystem,
-    },
-    () async {
-      if (!const LocalPlatform().isLinux) {
-        return;
-      }
-
-      await fileSystem.file('/a/path/to/clang++').create(recursive: true);
-      expect(cCompilerConfigLinux(throwIfNotFound: false), completes);
+        throwsA(isA<FileSystemException>()),
+      );
     },
   );
 }
 
 class _BuildRunnerWithoutClang extends FakeFlutterNativeAssetsBuildRunner {}
+
+class _ThrowingResolveFileSystem extends ForwardingFileSystem {
+  _ThrowingResolveFileSystem(super.delegate, this.throwingPath);
+
+  final String throwingPath;
+
+  @override
+  File file(Object? path) {
+    final File delegateFile = super.file(path);
+    if (delegateFile.path == throwingPath) {
+      return _ThrowingResolveFile(this, delegateFile);
+    }
+    return delegateFile;
+  }
+}
+
+class _FakeDirectory extends Fake implements Directory {
+  _FakeDirectory(this.fileSystem, this.path);
+
+  @override
+  final FileSystem fileSystem;
+
+  @override
+  final String path;
+
+  @override
+  File childFile(String basename) => fileSystem.file(fileSystem.path.join(path, basename));
+}
+
+class _ThrowingResolveFile extends ForwardingFileSystemEntity<File, io.File> with ForwardingFile {
+  _ThrowingResolveFile(this.fileSystem, this.delegate);
+
+  @override
+  final io.File delegate;
+
+  @override
+  final FileSystem fileSystem;
+
+  @override
+  File wrapFile(io.File delegate) => _ThrowingResolveFile(fileSystem, delegate);
+
+  @override
+  Directory wrapDirectory(io.Directory delegate) => throw UnimplementedError();
+
+  @override
+  Link wrapLink(io.Link delegate) => throw UnimplementedError();
+
+  @override
+  Future<String> resolveSymbolicLinks() async {
+    throw const FileSystemException('Mock FileSystemException during resolveSymbolicLinks');
+  }
+
+  @override
+  String resolveSymbolicLinksSync() {
+    throw const FileSystemException('Mock FileSystemException during resolveSymbolicLinksSync');
+  }
+}

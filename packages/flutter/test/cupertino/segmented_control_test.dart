@@ -20,9 +20,8 @@ import '../widgets/semantics_tester.dart';
 
 RenderBox getRenderSegmentedControl(WidgetTester tester) {
   return tester.allRenderObjects.firstWhere((RenderObject currentObject) {
-        return currentObject.toStringShort().contains('_RenderSegmentedControl');
-      })
-      as RenderBox;
+    return currentObject.toStringShort().contains('_RenderSegmentedControl');
+  }) as RenderBox;
 }
 
 StatefulBuilder setupSimpleSegmentedControl() {
@@ -440,9 +439,8 @@ void main() {
         textDirection: TextDirection.ltr,
         child: Align(
           alignment: Alignment.topLeft,
-          child: SizedBox(
-            width: 200.0,
-            height: 200.0,
+          child: SizedBox.square(
+            dimension: 200.0,
             child: CupertinoSegmentedControl<int>(
               children: children,
               onValueChanged: (int newValue) {},

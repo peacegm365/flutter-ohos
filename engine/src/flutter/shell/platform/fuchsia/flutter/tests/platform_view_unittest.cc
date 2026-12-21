@@ -28,14 +28,14 @@
 #include "gmock/gmock.h"
 #include "gtest/gtest.h"
 
-#include "fakes/focuser.h"
-#include "fakes/platform_message.h"
-#include "fakes/touch_source.h"
-#include "fakes/view_ref_focused.h"
 #include "flutter/shell/platform/fuchsia/flutter/surface.h"
 #include "flutter/shell/platform/fuchsia/flutter/task_runner_adapter.h"
+#include "flutter/shell/platform/fuchsia/flutter/tests/fakes/focuser.h"
+#include "flutter/shell/platform/fuchsia/flutter/tests/fakes/platform_message.h"
+#include "flutter/shell/platform/fuchsia/flutter/tests/fakes/touch_source.h"
+#include "flutter/shell/platform/fuchsia/flutter/tests/fakes/view_ref_focused.h"
+#include "flutter/shell/platform/fuchsia/flutter/tests/pointer_event_utility.h"
 #include "platform/assert.h"
-#include "pointer_event_utility.h"
 
 namespace flutter_runner::testing {
 namespace {
@@ -107,6 +107,11 @@ class MockPlatformViewDelegate : public flutter::PlatformView::Delegate {
     return settings_;
   }
   // |flutter::PlatformView::Delegate|
+  std::shared_ptr<fml::BasicTaskRunner>
+  OnPlatformViewGetShutdownSafeIOTaskRunner() const {
+    return nullptr;
+  }
+  // |flutter::PlatformView::Delegate|
   void OnPlatformViewDispatchPlatformMessage(
       std::unique_ptr<flutter::PlatformMessage> message) {
     message_ = std::move(message);
@@ -115,6 +120,12 @@ class MockPlatformViewDelegate : public flutter::PlatformView::Delegate {
   void OnPlatformViewDispatchPointerDataPacket(
       std::unique_ptr<flutter::PointerDataPacket> packet) {
     pointer_packets_.push_back(std::move(packet));
+  }
+  // |flutter::PlatformView::Delegate|
+  flutter::HitTestResponse OnPlatformViewHitTest(
+      int64_t view_id,
+      const flutter::PointData offset) {
+    return {.has_platform_view = false};
   }
   // |flutter::PlatformView::Delegate|
   void OnPlatformViewDispatchKeyDataPacket(
@@ -473,8 +484,7 @@ class PlatformViewBuilder {
         std::move(on_create_surface_callback_),
         std::move(on_semantics_node_update_callback_),
         std::move(on_request_announce_callback_),
-        std::move(on_shader_warmup_callback_), [](auto...) {}, [](auto...) {},
-        nullptr);
+        std::move(on_shader_warmup_callback_), [](auto...) {}, nullptr);
   }
 
  private:

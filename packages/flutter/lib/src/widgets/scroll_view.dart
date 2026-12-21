@@ -116,7 +116,12 @@ abstract class ScrollView extends StatelessWidget {
     this.shrinkWrap = false,
     this.center,
     this.anchor = 0.0,
+    @Deprecated(
+      'Use scrollCacheExtent instead. '
+      'This feature was deprecated after v3.41.0-0.0.pre.',
+    )
     this.cacheExtent,
+    this.scrollCacheExtent,
     this.semanticChildCount,
     this.paintOrder = SliverPaintOrder.firstIsTop,
     this.dragStartBehavior = DragStartBehavior.start,
@@ -340,7 +345,8 @@ abstract class ScrollView extends StatelessWidget {
   /// [ScrollView.center], or both, can configure a scroll view for
   /// [GrowthDirection.reverse].
   ///
-  /// {@tool dartpad}
+  /// <callout-box>
+  ///
   /// This sample shows a [CustomScrollView], with [Radio] buttons in the
   /// [AppBar.bottom] that change the [AxisDirection] to illustrate different
   /// configurations. The [CustomScrollView.anchor] and [CustomScrollView.center]
@@ -349,13 +355,29 @@ abstract class ScrollView extends StatelessWidget {
   /// illustrated on either side. The sliver that shares the
   /// [CustomScrollView.center] key is positioned at the [CustomScrollView.anchor].
   ///
-  /// ** See code in examples/api/lib/rendering/growth_direction/growth_direction.0.dart **
-  /// {@end-tool}
+  // TODO(framework): Replace the following block with a @dartpad directive
+  // when it's supported. https://github.com/dart-lang/dartdoc/issues/4123
+  /// <small>
+  ///
+  /// To see it in action, copy and run this code snippet on [DartPad](https://dartpad.dev/).
+  ///
+  /// </small>
+  ///
+  /// {@example /examples/api/lib/rendering/growth_direction/growth_direction.0.dart#body}
+  ///
+  /// </callout-box>
   /// {@endtemplate}
   final double anchor;
 
   /// {@macro flutter.rendering.RenderViewportBase.cacheExtent}
+  @Deprecated(
+    'Use scrollCacheExtent instead. '
+    'This feature was deprecated after v3.41.0-0.0.pre.',
+  )
   final double? cacheExtent;
+
+  /// {@macro flutter.rendering.RenderViewportBase.scrollCacheExtent}
+  final ScrollCacheExtent? scrollCacheExtent;
 
   /// The number of children that will contribute semantic information.
   ///
@@ -464,6 +486,8 @@ abstract class ScrollView extends StatelessWidget {
           return true;
       }
     }());
+    final ScrollCacheExtent? effectiveScrollCacheExtent =
+        scrollCacheExtent ?? (cacheExtent != null ? ScrollCacheExtent.pixels(cacheExtent!) : null);
     if (shrinkWrap) {
       return ShrinkWrappingViewport(
         axisDirection: axisDirection,
@@ -471,13 +495,14 @@ abstract class ScrollView extends StatelessWidget {
         slivers: slivers,
         paintOrder: paintOrder,
         clipBehavior: clipBehavior,
+        scrollCacheExtent: effectiveScrollCacheExtent,
       );
     }
     return Viewport(
       axisDirection: axisDirection,
       offset: offset,
       slivers: slivers,
-      cacheExtent: cacheExtent,
+      scrollCacheExtent: effectiveScrollCacheExtent,
       center: center,
       anchor: anchor,
       paintOrder: paintOrder,
@@ -563,16 +588,25 @@ abstract class ScrollView extends StatelessWidget {
     properties.add(
       FlagProperty('shrinkWrap', value: shrinkWrap, ifTrue: 'shrink-wrapping', showName: true),
     );
+    properties.add(
+      DiagnosticsProperty<ScrollCacheExtent>(
+        'scrollCacheExtent',
+        scrollCacheExtent,
+        defaultValue: null,
+      ),
+    );
   }
 }
 
-/// A [ScrollView] that creates custom scroll effects using [slivers].
+/// A [ScrollView] that combines multiple [slivers] in one scrollable view.
 ///
-/// A [CustomScrollView] lets you supply [slivers] directly to create various
-/// scrolling effects, such as lists, grids, and expanding headers. For example,
-/// to create a scroll view that contains an expanding app bar followed by a
-/// list and a grid, use a list of three slivers: [SliverAppBar], [SliverList],
-/// and [SliverGrid].
+/// A [CustomScrollView] lets you combine lists, grids, and other widgets in a
+/// single scrollable view by supplying [slivers] directly. Slivers can
+/// represent lists, grids, and expanding headers. Widgets that use the box
+/// layout model can be included using a [SliverToBoxAdapter]. For example, to
+/// create a scroll view that contains an expanding app bar followed by a list
+/// and a grid, use a list of three slivers: [SliverAppBar], [SliverList], and
+/// [SliverGrid].
 ///
 /// [Widget]s in these [slivers] must produce [RenderSliver] objects.
 ///
@@ -695,7 +729,8 @@ abstract class ScrollView extends StatelessWidget {
 ///  * [IndexedSemantics], which allows annotating child lists with an index
 ///    for scroll announcements.
 class CustomScrollView extends ScrollView {
-  /// Creates a [ScrollView] that creates custom scroll effects using slivers.
+  /// Creates a [ScrollView] that combines multiple slivers in one scrollable
+  /// view.
   ///
   /// See the [ScrollView] constructor for more details on these arguments.
   const CustomScrollView({
@@ -709,7 +744,12 @@ class CustomScrollView extends ScrollView {
     super.shrinkWrap,
     super.center,
     super.anchor,
+    @Deprecated(
+      'Use scrollCacheExtent instead. '
+      'This feature was deprecated after v3.41.0-0.0.pre.',
+    )
     super.cacheExtent,
+    super.scrollCacheExtent,
     super.paintOrder,
     this.slivers = const <Widget>[],
     super.semanticChildCount,
@@ -851,7 +891,12 @@ abstract class BoxScrollView extends ScrollView {
     super.physics,
     super.shrinkWrap,
     this.padding,
+    @Deprecated(
+      'Use scrollCacheExtent instead. '
+      'This feature was deprecated after v3.41.0-0.0.pre.',
+    )
     super.cacheExtent,
+    super.scrollCacheExtent,
     super.semanticChildCount,
     super.dragStartBehavior,
     super.keyboardDismissBehavior,
@@ -1045,7 +1090,13 @@ abstract class BoxScrollView extends ScrollView {
 ///         child: Center(child: Text('Entry ${entries[index]}')),
 ///       );
 ///     },
-///     separatorBuilder: (BuildContext context, int index) => const Divider(),
+///     separatorBuilder: (BuildContext context, int index) {
+///       return const SizedBox(
+///         height: 1.0,
+///         width: double.infinity,
+///         child: ColoredBox(color: Color(0xFF000000)),
+///       );
+///     },
 ///   );
 /// }
 /// ```
@@ -1291,7 +1342,12 @@ class ListView extends BoxScrollView {
     bool addAutomaticKeepAlives = true,
     bool addRepaintBoundaries = true,
     bool addSemanticIndexes = true,
+    @Deprecated(
+      'Use scrollCacheExtent instead. '
+      'This feature was deprecated after v3.41.0-0.0.pre.',
+    )
     super.cacheExtent,
+    super.scrollCacheExtent,
     List<Widget> children = const <Widget>[],
     int? semanticChildCount,
     super.dragStartBehavior,
@@ -1369,7 +1425,12 @@ class ListView extends BoxScrollView {
     bool addAutomaticKeepAlives = true,
     bool addRepaintBoundaries = true,
     bool addSemanticIndexes = true,
+    @Deprecated(
+      'Use scrollCacheExtent instead. '
+      'This feature was deprecated after v3.41.0-0.0.pre.',
+    )
     super.cacheExtent,
+    super.scrollCacheExtent,
     int? semanticChildCount,
     super.dragStartBehavior,
     super.keyboardDismissBehavior,
@@ -1442,7 +1503,13 @@ class ListView extends BoxScrollView {
   /// ```dart
   /// ListView.separated(
   ///   itemCount: 25,
-  ///   separatorBuilder: (BuildContext context, int index) => const Divider(),
+  ///   separatorBuilder: (BuildContext context, int index) {
+  ///     return const SizedBox(
+  ///       height: 1.0,
+  ///       width: double.infinity,
+  ///       child: ColoredBox(color: Color(0xFF000000)),
+  ///     );
+  ///   },
   ///   itemBuilder: (BuildContext context, int index) {
   ///     return ListTile(
   ///       title: Text('item $index'),
@@ -1468,6 +1535,7 @@ class ListView extends BoxScrollView {
     super.physics,
     super.shrinkWrap,
     super.padding,
+    this.itemExtentBuilder,
     required NullableIndexedWidgetBuilder itemBuilder,
     @Deprecated(
       'Use findItemIndexCallback instead. '
@@ -1484,7 +1552,12 @@ class ListView extends BoxScrollView {
     bool addAutomaticKeepAlives = true,
     bool addRepaintBoundaries = true,
     bool addSemanticIndexes = true,
+    @Deprecated(
+      'Use scrollCacheExtent instead. '
+      'This feature was deprecated after v3.41.0-0.0.pre.',
+    )
     super.cacheExtent,
+    super.scrollCacheExtent,
     super.dragStartBehavior,
     super.keyboardDismissBehavior,
     super.restorationId,
@@ -1497,7 +1570,6 @@ class ListView extends BoxScrollView {
          'Use findItemIndexCallback as findChildIndexCallback is deprecated.',
        ),
        itemExtent = null,
-       itemExtentBuilder = null,
        prototypeItem = null,
        childrenDelegate = SliverChildBuilderDelegate(
          (BuildContext context, int index) {
@@ -1547,7 +1619,12 @@ class ListView extends BoxScrollView {
     this.prototypeItem,
     this.itemExtentBuilder,
     required this.childrenDelegate,
+    @Deprecated(
+      'Use scrollCacheExtent instead. '
+      'This feature was deprecated after v3.41.0-0.0.pre.',
+    )
     super.cacheExtent,
+    super.scrollCacheExtent,
     super.semanticChildCount,
     super.dragStartBehavior,
     super.keyboardDismissBehavior,
@@ -1599,6 +1676,14 @@ class ListView extends BoxScrollView {
   ///
   /// Unlike [itemExtent] or [prototypeItem], this allows children to have
   /// different extents.
+  ///
+  /// For [ListView.separated], the `index` argument passed to the callback
+  /// represents the interleaved child index, which includes both items and separators.
+  /// Even indices correspond to the items, and odd indices correspond to the
+  /// separators.
+  ///
+  /// To map the interleaved child index to the semantic item index (for example,
+  /// to look up the extent in a data list), divide it by 2 (`index ~/ 2`).
   ///
   /// See also:
   ///
@@ -1932,7 +2017,12 @@ class GridView extends BoxScrollView {
     bool addAutomaticKeepAlives = true,
     bool addRepaintBoundaries = true,
     bool addSemanticIndexes = true,
+    @Deprecated(
+      'Use scrollCacheExtent instead. '
+      'This feature was deprecated after v3.41.0-0.0.pre.',
+    )
     super.cacheExtent,
+    super.scrollCacheExtent,
     List<Widget> children = const <Widget>[],
     int? semanticChildCount,
     super.dragStartBehavior,
@@ -1988,7 +2078,12 @@ class GridView extends BoxScrollView {
     bool addAutomaticKeepAlives = true,
     bool addRepaintBoundaries = true,
     bool addSemanticIndexes = true,
+    @Deprecated(
+      'Use scrollCacheExtent instead. '
+      'This feature was deprecated after v3.41.0-0.0.pre.',
+    )
     super.cacheExtent,
+    super.scrollCacheExtent,
     int? semanticChildCount,
     super.dragStartBehavior,
     super.keyboardDismissBehavior,
@@ -2021,7 +2116,12 @@ class GridView extends BoxScrollView {
     super.padding,
     required this.gridDelegate,
     required this.childrenDelegate,
+    @Deprecated(
+      'Use scrollCacheExtent instead. '
+      'This feature was deprecated after v3.41.0-0.0.pre.',
+    )
     super.cacheExtent,
+    super.scrollCacheExtent,
     super.semanticChildCount,
     super.dragStartBehavior,
     super.keyboardDismissBehavior,
@@ -2061,7 +2161,12 @@ class GridView extends BoxScrollView {
     bool addAutomaticKeepAlives = true,
     bool addRepaintBoundaries = true,
     bool addSemanticIndexes = true,
+    @Deprecated(
+      'Use scrollCacheExtent instead. '
+      'This feature was deprecated after v3.41.0-0.0.pre.',
+    )
     super.cacheExtent,
+    super.scrollCacheExtent,
     List<Widget> children = const <Widget>[],
     int? semanticChildCount,
     super.dragStartBehavior,
@@ -2115,7 +2220,12 @@ class GridView extends BoxScrollView {
     bool addAutomaticKeepAlives = true,
     bool addRepaintBoundaries = true,
     bool addSemanticIndexes = true,
+    @Deprecated(
+      'Use scrollCacheExtent instead. '
+      'This feature was deprecated after v3.41.0-0.0.pre.',
+    )
     super.cacheExtent,
+    super.scrollCacheExtent,
     List<Widget> children = const <Widget>[],
     int? semanticChildCount,
     super.dragStartBehavior,

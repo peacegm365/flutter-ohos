@@ -8,18 +8,22 @@ import 'package:file/memory.dart';
 import 'package:file_testing/file_testing.dart';
 import 'package:flutter_tools/src/artifacts.dart';
 import 'package:flutter_tools/src/base/file_system.dart';
+import 'package:flutter_tools/src/base/io.dart';
 import 'package:flutter_tools/src/base/logger.dart';
 import 'package:flutter_tools/src/base/platform.dart';
 import 'package:flutter_tools/src/build_info.dart';
 import 'package:flutter_tools/src/build_system/build_system.dart';
 import 'package:flutter_tools/src/build_system/targets/native_assets.dart';
+import 'package:flutter_tools/src/features.dart';
 import 'package:flutter_tools/src/globals.dart' as globals;
 import 'package:flutter_tools/src/isolated/native_assets/dart_hook_result.dart';
+import 'package:flutter_tools/src/isolated/native_assets/ios/native_assets.dart';
 import 'package:flutter_tools/src/isolated/native_assets/native_assets.dart';
 import 'package:hooks/hooks.dart';
 
 import '../../../src/common.dart';
 import '../../../src/context.dart';
+import '../../../src/fakes.dart';
 import '../fake_native_assets_build_runner.dart';
 
 void main() {
@@ -51,9 +55,12 @@ void main() {
     testUsingContext(
       'build with assets $buildMode',
       overrides: <Type, Generator>{
+        FeatureFlags: () =>
+            TestFeatureFlags(isNativeAssetsEnabled: true, isDartDataAssetsEnabled: true),
         ProcessManager: () => FakeProcessManager.list(<FakeCommand>[
           const FakeCommand(
             command: <Pattern>[
+              'xcrun',
               'lipo',
               '-create',
               '-output',
@@ -62,8 +69,38 @@ void main() {
               'x64/libbar.dylib',
             ],
           ),
+          if (buildMode == BuildMode.release) ...<FakeCommand>[
+            FakeCommand(
+              command: const <Pattern>[
+                'xcrun',
+                'dsymutil',
+                '/build/native_assets/ios/bar.framework/bar',
+                '-o',
+                '/build/native_assets/ios/bar.framework.dSYM',
+              ],
+              onRun: (_) {
+                fileSystem
+                    .directory('/build/native_assets/ios/bar.framework.dSYM')
+                    .createSync(recursive: true);
+              },
+            ),
+            const FakeCommand(
+              command: <Pattern>[
+                'xcrun',
+                'strip',
+                '-x',
+                '-S',
+                '/build/native_assets/ios/bar.framework/bar',
+              ],
+            ),
+          ],
           FakeCommand(
-            command: const <Pattern>['otool', '-D', '/build/native_assets/ios/bar.framework/bar'],
+            command: const <Pattern>[
+              'xcrun',
+              'otool',
+              '-D',
+              '/build/native_assets/ios/bar.framework/bar',
+            ],
             stdout: <String>[
               '/build/native_assets/ios/bar.framework/bar (architecture x86_64):',
               '@rpath/libbar.dylib',
@@ -73,6 +110,7 @@ void main() {
           ),
           const FakeCommand(
             command: <Pattern>[
+              'xcrun',
               'lipo',
               '-create',
               '-output',
@@ -81,8 +119,38 @@ void main() {
               'x64/libbuz.dylib',
             ],
           ),
+          if (buildMode == BuildMode.release) ...<FakeCommand>[
+            FakeCommand(
+              command: const <Pattern>[
+                'xcrun',
+                'dsymutil',
+                '/build/native_assets/ios/buz.framework/buz',
+                '-o',
+                '/build/native_assets/ios/buz.framework.dSYM',
+              ],
+              onRun: (_) {
+                fileSystem
+                    .directory('/build/native_assets/ios/buz.framework.dSYM')
+                    .createSync(recursive: true);
+              },
+            ),
+            const FakeCommand(
+              command: <Pattern>[
+                'xcrun',
+                'strip',
+                '-x',
+                '-S',
+                '/build/native_assets/ios/buz.framework/buz',
+              ],
+            ),
+          ],
           FakeCommand(
-            command: const <Pattern>['otool', '-D', '/build/native_assets/ios/buz.framework/buz'],
+            command: const <Pattern>[
+              'xcrun',
+              'otool',
+              '-D',
+              '/build/native_assets/ios/buz.framework/buz',
+            ],
             stdout: <String>[
               '/build/native_assets/ios/buz.framework/buz (architecture x86_64):',
               '@rpath/libbuz.dylib',
@@ -92,6 +160,7 @@ void main() {
           ),
           const FakeCommand(
             command: <Pattern>[
+              'xcrun',
               'install_name_tool',
               '-id',
               '@rpath/bar.framework/bar',
@@ -106,6 +175,7 @@ void main() {
           ),
           FakeCommand(
             command: <Pattern>[
+              'xcrun',
               'codesign',
               '--force',
               '--sign',
@@ -116,6 +186,7 @@ void main() {
           ),
           const FakeCommand(
             command: <Pattern>[
+              'xcrun',
               'install_name_tool',
               '-id',
               '@rpath/buz.framework/buz',
@@ -130,6 +201,7 @@ void main() {
           ),
           FakeCommand(
             command: <Pattern>[
+              'xcrun',
               'codesign',
               '--force',
               '--sign',
@@ -191,6 +263,9 @@ void main() {
           projectUri: projectUri,
           fileSystem: fileSystem,
           buildRunner: buildRunner,
+          buildCodeAssets: const BuildCodeAssetsOptions(appBuildDirectory: null),
+          buildDataAssets: true,
+          recordedUsesFile: null,
         );
         await installCodeAssets(
           dartHookResult: dartHookResult,
@@ -199,12 +274,17 @@ void main() {
           projectUri: projectUri,
           fileSystem: fileSystem,
           nativeAssetsFileUri: nonFlutterTesterAssetUri,
+          targetUri: projectUri.resolve('${getBuildDirectory()}/native_assets/ios/'),
         );
         expect(
           (globals.logger as BufferLogger).traceText,
           stringContainsInOrder(<String>[
-            'Building native assets for ios_arm64, ios_x64.',
-            'Building native assets for ios_arm64, ios_x64 done.',
+            'Running build hooks for ios_arm64, ios_x64.',
+            'Running build hooks for ios_arm64, ios_x64 done.',
+            if (buildMode == BuildMode.release) ...<String>[
+              'Running link hooks for ios_arm64, ios_x64.',
+              'Running link hooks for ios_arm64, ios_x64 done.',
+            ],
           ]),
         );
         expect(environment.buildDir.childFile(InstallCodeAssets.nativeAssetsFilename), exists);
@@ -214,4 +294,52 @@ void main() {
       },
     );
   }
+
+  testUsingContext(
+    'pick-first warning',
+    () async {
+      final assets = <FlutterCodeAsset>[
+        FlutterCodeAsset(
+          codeAsset: CodeAsset(
+            package: 'bar',
+            name: 'bar.dart',
+            linkMode: DynamicLoadingBundled(),
+            file: Uri.file('arm64/libbar.dylib'),
+          ),
+          os: OS.iOS,
+          architecture: Architecture.arm64,
+        ),
+        FlutterCodeAsset(
+          codeAsset: CodeAsset(
+            package: 'bar',
+            name: 'bar.dart',
+            linkMode: DynamicLoadingBundled(),
+            file: Uri.file('x64/libbar_different.dylib'),
+          ),
+          os: OS.iOS,
+          architecture: Architecture.x64,
+        ),
+      ];
+
+      fatAssetTargetLocationsIOS(assets);
+
+      final fakeStdio = globals.stdio as FakeStdio;
+      expect(
+        fakeStdio.writtenToStderr,
+        contains(
+          contains(
+            'Code asset "package:bar/bar.dart" has different framework names for '
+            'different architectures. Picking "bar.framework" and '
+            'ignoring "bar_different.framework".',
+          ),
+        ),
+      );
+    },
+    overrides: <Type, Generator>{
+      FileSystem: () => fileSystem,
+      ProcessManager: () => FakeProcessManager.any(),
+      Logger: () => logger,
+      Stdio: () => FakeStdio(),
+    },
+  );
 }

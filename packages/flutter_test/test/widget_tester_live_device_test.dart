@@ -3,8 +3,8 @@
 // found in the LICENSE file.
 
 import 'package:flutter/foundation.dart';
-import 'package:flutter/material.dart';
 import 'package:flutter/rendering.dart';
+import 'package:flutter/widgets.dart';
 import 'package:flutter_test/flutter_test.dart';
 
 // Only check the initial lines of the message, since the message walks the
@@ -78,6 +78,8 @@ No widgets found at Offset(1.0, 1.0).
   testWidgets('Should print message on pointer events with setSurfaceSize', (
     WidgetTester tester,
   ) async {
+    addTearDown(tester.binding.resetLayers);
+
     final printedMessages = <String?>[];
 
     var invocations = 0;

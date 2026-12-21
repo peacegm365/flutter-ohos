@@ -8,7 +8,6 @@ import '../../base/deferred_component.dart';
 import '../../base/file_system.dart';
 import '../../build_info.dart';
 import '../../devfs.dart';
-import '../../globals.dart' as globals show xcode;
 import '../../isolated/native_assets/dart_hook_result.dart';
 import '../../project.dart';
 import '../build_system.dart';
@@ -31,6 +30,7 @@ abstract class AndroidAssetBundle extends Target {
   @override
   List<Source> get inputs => const <Source>[
     Source.pattern('{BUILD_DIR}/app.dill'),
+    Source.pattern('{BUILD_DIR}/${LinkHooks.resultFilename}'),
     ...IconTreeShaker.inputs,
   ];
 
@@ -71,7 +71,7 @@ abstract class AndroidAssetBundle extends Target {
           .file(isolateSnapshotData)
           .copySync(outputDirectory.childFile('isolate_snapshot_data').path);
     }
-    final DartHooksResult dartHookResult = await DartBuild.loadHookResult(environment);
+    final DartHooksResult dartHookResult = await LinkHooks.loadHookResult(environment);
     final Depfile assetDepfile = await copyAssets(
       environment,
       outputDirectory,
@@ -93,7 +93,7 @@ abstract class AndroidAssetBundle extends Target {
 
   @override
   List<Target> get dependencies => const <Target>[
-    DartBuildForNative(),
+    LinkHooks(),
     KernelSnapshot(),
     InstallCodeAssets(),
   ];
@@ -176,13 +176,13 @@ class AndroidAot extends AotElfBase {
 
   /// The name of the produced Android ABI.
   String get _androidAbiName {
-    return getAndroidArchForName(getNameForTargetPlatform(targetPlatform)).archName;
+    return getCpuArchForName(targetPlatform.getName()).androidArchName;
   }
 
   @override
   String get name =>
       'android_aot_${buildMode.cliName}_'
-      '${getNameForTargetPlatform(targetPlatform)}';
+      '${targetPlatform.getName()}';
 
   /// The specific Android ABI we are building for.
   final TargetPlatform targetPlatform;
@@ -217,7 +217,6 @@ class AndroidAot extends AotElfBase {
     final snapshotter = AOTSnapshotter(
       fileSystem: environment.fileSystem,
       logger: environment.logger,
-      xcode: globals.xcode!,
       processManager: environment.processManager,
       artifacts: environment.artifacts,
     );
@@ -303,13 +302,13 @@ class AndroidAotBundle extends Target {
 
   /// The name of the produced Android ABI.
   String get _androidAbiName {
-    return getAndroidArchForName(getNameForTargetPlatform(dependency.targetPlatform)).archName;
+    return getCpuArchForName(dependency.targetPlatform.getName()).androidArchName;
   }
 
   @override
   String get name =>
       'android_aot_bundle_${dependency.buildMode.cliName}_'
-      '${getNameForTargetPlatform(dependency.targetPlatform)}';
+      '${dependency.targetPlatform.getName()}';
 
   TargetPlatform get targetPlatform => dependency.targetPlatform;
 
@@ -370,9 +369,8 @@ const androidx64ReleaseBundle = AndroidAotBundle(androidx64Release);
 class AndroidAotDeferredComponentsBundle extends Target {
   /// Create an [AndroidAotDeferredComponentsBundle] implementation for a given [targetPlatform] and [BuildInfo.mode].
   ///
-  /// If [components] is not provided, it will be read from the `pubspec.yaml` manifest.
-  AndroidAotDeferredComponentsBundle(this.dependency, {List<DeferredComponent>? components})
-    : _components = components;
+  /// If [_components] is not provided, it will be read from the `pubspec.yaml` manifest.
+  AndroidAotDeferredComponentsBundle(this.dependency, {this._components});
 
   /// The [AndroidAotBundle] instance this bundle rule depends on.
   final AndroidAotBundle dependency;
@@ -381,13 +379,13 @@ class AndroidAotDeferredComponentsBundle extends Target {
 
   /// The name of the produced Android ABI.
   String get _androidAbiName {
-    return getAndroidArchForName(getNameForTargetPlatform(dependency.targetPlatform)).archName;
+    return getCpuArchForName(dependency.targetPlatform.getName()).androidArchName;
   }
 
   @override
   String get name =>
       'android_aot_deferred_components_bundle_${dependency.buildMode.cliName}_'
-      '${getNameForTargetPlatform(dependency.targetPlatform)}';
+      '${dependency.targetPlatform.getName()}';
 
   TargetPlatform get targetPlatform => dependency.targetPlatform;
 
@@ -412,7 +410,9 @@ class AndroidAotDeferredComponentsBundle extends Target {
 
   @override
   Future<void> build(Environment environment) async {
-    _components ??= FlutterProject.current().manifest.deferredComponents ?? <DeferredComponent>[];
+    _components ??=
+        FlutterProject.fromDirectory(environment.projectDir).manifest.deferredComponents ??
+        <DeferredComponent>[];
     final abis = <String>[_androidAbiName];
     final List<LoadingUnit> generatedLoadingUnits = LoadingUnit.parseGeneratedLoadingUnits(
       environment.outputDir,
@@ -426,7 +426,7 @@ class AndroidAotDeferredComponentsBundle extends Target {
       environment,
       _components!,
       generatedLoadingUnits,
-      environment.projectDir.childDirectory('build'),
+      FlutterProject.fromDirectory(environment.projectDir).buildDirectory,
       abis,
       dependency.buildMode,
     );

@@ -6,6 +6,7 @@ import 'dart:async';
 
 import 'package:file/memory.dart';
 import 'package:file_testing/file_testing.dart';
+import 'package:flutter_tools/src/artifacts.dart';
 import 'package:flutter_tools/src/base/file_system.dart';
 import 'package:flutter_tools/src/base/logger.dart';
 import 'package:flutter_tools/src/base/platform.dart';
@@ -28,6 +29,7 @@ var _stateInitialized = false;
 // Global state that must be cleaned up by `tearDown` in initializeTestPreviewDetectorState.
 void Function(PreviewDependencyGraph)? _onChangeDetectedImpl;
 void Function(String path)? _onPubspecChangeDetected;
+void Function(String path)? _onPackageConfigChangeDetected;
 Directory? _projectRoot;
 
 late FileSystem _fs;
@@ -43,6 +45,7 @@ void initializeTestPreviewDetectorState() {
   tearDown(() {
     _onChangeDetectedImpl = null;
     _onPubspecChangeDetected = null;
+    _onPackageConfigChangeDetected = null;
     _projectRoot?.deleteSync(recursive: true);
     _projectRoot = null;
   });
@@ -81,7 +84,11 @@ PreviewDetector createTestPreviewDetector() {
   _projectRoot = _fs.systemTempDirectory.createTempSync('root');
   final FlutterProject project = FlutterProject.fromDirectory(_projectRoot!);
 
+  final String sdkPath = _fs.path.join(Cache.flutterRoot!, 'bin', 'cache', 'dart-sdk');
+  final Artifacts artifacts = FakeArtifacts(sdkPath: sdkPath);
+
   return PreviewDetector(
+    artifacts: artifacts,
     platform: FakePlatform(),
     previewAnalytics: WidgetPreviewAnalytics(
       analytics: getInitializedFakeAnalyticsInstance(
@@ -96,6 +103,7 @@ PreviewDetector createTestPreviewDetector() {
     fs: _fs,
     onChangeDetected: _onChangeDetectedRoot,
     onPubspecChangeDetected: _onPubspecChangeDetectedRoot,
+    onPackageConfigChangeDetected: _onPackageConfigChangeDetectedRoot,
   );
 }
 
@@ -119,10 +127,14 @@ void _onPubspecChangeDetectedRoot(String path) {
   _onPubspecChangeDetected?.call(path);
 }
 
+void _onPackageConfigChangeDetectedRoot(String path) {
+  _onPackageConfigChangeDetected?.call(path);
+}
+
 /// Test the files included in [filesWithErrors] contain errors after executing [changeOperation].
 Future<void> expectHasErrors({
   required WidgetPreviewProject project,
-  required void Function() changeOperation,
+  required FutureOr<void> Function() changeOperation,
   required Set<WidgetPreviewSourceFile> filesWithErrors,
 }) async {
   await waitForChangeDetected(
@@ -139,7 +151,7 @@ Future<void> expectHasErrors({
 /// errors.
 Future<void> expectHasNoErrors({
   required WidgetPreviewProject project,
-  required void Function() changeOperation,
+  required FutureOr<void> Function() changeOperation,
 }) async {
   await expectHasErrors(
     project: project,
@@ -149,7 +161,9 @@ Future<void> expectHasNoErrors({
 }
 
 /// Waits for a pubspec changed event to be detected after executing [changeOperation].
-Future<String> waitForPubspecChangeDetected({required void Function() changeOperation}) {
+Future<String> waitForPubspecChangeDetected({
+  required FutureOr<void> Function() changeOperation,
+}) async {
   final completer = Completer<String>();
   _onPubspecChangeDetected = (String path) {
     if (completer.isCompleted) {
@@ -157,7 +171,30 @@ Future<String> waitForPubspecChangeDetected({required void Function() changeOper
     }
     completer.complete(path);
   };
-  changeOperation();
+  // Short delay to allow the file watcher (especially FSEvents on macOS) to
+  // fully initialize and start listening for events before we trigger the
+  // change operation.
+  await Future<void>.delayed(const Duration(milliseconds: 100));
+  await changeOperation();
+  return completer.future;
+}
+
+/// Waits for a package_config.json changed event to be detected after executing [changeOperation].
+Future<String> waitForPackageConfigChangeDetected({
+  required FutureOr<void> Function() changeOperation,
+}) async {
+  final completer = Completer<String>();
+  _onPackageConfigChangeDetected = (String path) {
+    if (completer.isCompleted) {
+      return;
+    }
+    completer.complete(path);
+  };
+  // Short delay to allow the file watcher (especially FSEvents on macOS) to
+  // fully initialize and start listening for events before we trigger the
+  // change operation.
+  await Future<void>.delayed(const Duration(milliseconds: 100));
+  await changeOperation();
   return completer.future;
 }
 
@@ -176,6 +213,10 @@ Future<void> waitForChangeDetected({
     onChangeDetected(updated);
     completer.complete();
   };
+  // Short delay to allow the file watcher (especially FSEvents on macOS) to
+  // fully initialize and start listening for events before we trigger the
+  // change operation.
+  await Future<void>.delayed(const Duration(milliseconds: 100));
   await changeOperation();
   await completer.future;
 }
@@ -183,7 +224,7 @@ Future<void> waitForChangeDetected({
 /// Waits for [n] change detected events after executing [changeOperation].
 Future<void> waitForNChangesDetected({
   required int n,
-  required void Function() changeOperation,
+  required FutureOr<void> Function() changeOperation,
 }) async {
   var changeCount = 0;
   final completer = Completer<void>();
@@ -196,7 +237,11 @@ Future<void> waitForNChangesDetected({
       completer.complete();
     }
   };
-  changeOperation();
+  // Short delay to allow the file watcher (especially FSEvents on macOS) to
+  // fully initialize and start listening for events before we trigger the
+  // change operation.
+  await Future<void>.delayed(const Duration(milliseconds: 100));
+  await changeOperation();
   await completer.future;
 }
 

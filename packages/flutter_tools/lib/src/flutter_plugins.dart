@@ -5,6 +5,7 @@
 import 'package:meta/meta.dart';
 import 'package:package_config/package_config.dart';
 import 'package:path/path.dart' as path; // flutter_ignore: package_path_import
+import 'package:pool/pool.dart';
 import 'package:pub_semver/pub_semver.dart' as semver;
 import 'package:yaml/yaml.dart';
 
@@ -12,6 +13,7 @@ import 'android/gradle.dart';
 import 'base/common.dart';
 import 'base/error_handling_io.dart';
 import 'base/file_system.dart';
+import 'base/logger.dart';
 import 'base/os.dart';
 import 'base/platform.dart';
 import 'base/template.dart';
@@ -31,8 +33,52 @@ import 'platform_plugins.dart';
 import 'plugins.dart';
 import 'project.dart';
 
+/// Cache of parsed pubspec YAML content keyed by package root URI string.
+///
+/// Pre-built once per workspace via [buildPubspecCache] and passed to
+/// [findPlugins] to avoid re-reading the same pubspec files for every
+/// workspace project during `flutter pub get`.
+///
+/// A `null` value stored under a key means the package's `pubspec.yaml` was
+/// missing or could not be parsed — i.e. "looked up, no valid pubspec". An
+/// absent key means the package was not included in the cache at all (e.g.
+/// [buildPubspecCache] was not called for it), and a file-system fallback
+/// should be used instead.
+typedef PubspecCache = Map<String, YamlMap?>;
+
+/// Builds a [PubspecCache] for all packages in [packageConfig].
+///
+/// Reads pubspec.yaml files concurrently, capped at 16 parallel reads to
+/// avoid exhausting file descriptors on large workspaces.
+Future<PubspecCache> buildPubspecCache(
+  PackageConfig packageConfig, {
+  FileSystem? fileSystem,
+}) async {
+  final FileSystem fs = fileSystem ?? globals.fs;
+  final cache = <String, YamlMap?>{};
+  await Pool(64).forEach<Package, void>(packageConfig.packages, (Package package) async {
+    final key = package.root.toString();
+    final File pubspecFile = fs.file(package.root.resolve('pubspec.yaml'));
+    if (!pubspecFile.existsSync()) {
+      cache[key] = null;
+      return;
+    }
+    try {
+      final Object? parsed = loadYaml(await pubspecFile.readAsString());
+      cache[key] = parsed is YamlMap ? parsed : null;
+    } on YamlException catch (err) {
+      globals.printTrace('Failed to parse pubspec.yaml for ${package.name}: $err');
+      cache[key] = null;
+    } on FileSystemException catch (err) {
+      globals.printTrace('Failed to read pubspec.yaml for ${package.name}: $err');
+      cache[key] = null;
+    }
+  }).drain<void>();
+  return cache;
+}
+
 Future<bool> _fileContentsUnchanged(File file, String renderedTemplate) async {
-  if (!await file.exists()) {
+  if (!file.existsSync()) {
     return false;
   }
   final List<int> fileBytes = await file.readAsBytes();
@@ -59,22 +105,34 @@ Future<Plugin?> _pluginFromPackage(
   Uri packageRoot,
   Set<String> appDependencies, {
   required bool isDevDependency,
+  required Logger logger,
   FileSystem? fileSystem,
+  PubspecCache? pubspecCache,
 }) async {
   final FileSystem fs = fileSystem ?? globals.fs;
-  final File pubspecFile = fs.file(packageRoot.resolve('pubspec.yaml'));
-  if (!pubspecFile.existsSync()) {
-    return null;
+  YamlMap? pubspec;
+  // Use containsKey rather than a null check so that a cached null (meaning
+  // "pubspec.yaml is missing or unparseable") is distinguished from a cache
+  // miss (key absent), which falls back to reading the file from disk
+  if (pubspecCache != null && pubspecCache.containsKey(packageRoot.toString())) {
+    pubspec = pubspecCache[packageRoot.toString()];
+  } else {
+    final File pubspecFile = fs.file(packageRoot.resolve('pubspec.yaml'));
+    if (!pubspecFile.existsSync()) {
+      return null;
+    }
+    try {
+      final Object? parsed = loadYaml(await pubspecFile.readAsString());
+      pubspec = parsed is YamlMap ? parsed : null;
+    } on YamlException catch (err) {
+      logger.printTrace('Failed to parse plugin manifest for $name: $err');
+      // Do nothing, potentially not a plugin.
+    } on FileSystemException catch (err) {
+      logger.printTrace('Failed to read plugin manifest for $name: $err');
+      // Do nothing, potentially not a plugin.
+    }
   }
-  Object? pubspec;
-
-  try {
-    pubspec = loadYaml(await pubspecFile.readAsString());
-  } on YamlException catch (err) {
-    globals.printTrace('Failed to parse plugin manifest for $name: $err');
-    // Do nothing, potentially not a plugin.
-  }
-  if (pubspec == null || pubspec is! YamlMap) {
+  if (pubspec == null) {
     return null;
   }
   final Object? flutterConfig = pubspec['flutter'];
@@ -87,7 +145,7 @@ Future<Plugin?> _pluginFromPackage(
       : semver.VersionConstraint.parse(flutterConstraintText);
   final String packageRootPath = fs.path.fromUri(packageRoot);
   final dependencies = pubspec['dependencies'] as YamlMap?;
-  globals.printTrace('Found plugin $name at $packageRootPath');
+  logger.printTrace('Found plugin $name at $packageRootPath');
   return Plugin.fromYaml(
     name,
     packageRootPath,
@@ -103,27 +161,48 @@ Future<Plugin?> _pluginFromPackage(
 /// Returns a list of all plugins to be registered with the provided [project].
 ///
 /// If [throwOnError] is `true`, an empty package configuration is an error.
-Future<List<Plugin>> findPlugins(FlutterProject project, {bool throwOnError = true}) async {
+Future<List<Plugin>> findPlugins(
+  FlutterProject project, {
+  required Logger logger,
+  PackageConfig? packageConfig,
+  PackageGraph? packageGraph,
+  PubspecCache? pubspecCache,
+  bool throwOnError = true,
+}) async {
   final plugins = <Plugin>[];
   final FileSystem fs = project.directory.fileSystem;
-  final File packageConfigFile = findPackageConfigFileOrDefault(project.directory);
-  final PackageConfig packageConfig = await loadPackageConfigWithLogging(
-    packageConfigFile,
-    logger: globals.logger,
-    throwOnError: throwOnError,
-  );
+
+  // Shared workspace resources (packageGraph, packageConfig) are only valid
+  // when the project is actually a member of the workspace — i.e. its name
+  // appears in the shared graph. Outside a workspace we load project-specific
+  // resources instead.
+  final bool useSharedResources =
+      packageGraph != null && packageGraph.dependencies.containsKey(project.manifest.appName);
+
+  final PackageConfig resolvedPackageConfig;
+  if (useSharedResources && packageConfig != null) {
+    resolvedPackageConfig = packageConfig;
+  } else {
+    final File packageConfigFile = findPackageConfigFileOrDefault(project.directory);
+    resolvedPackageConfig = await loadPackageConfigWithLogging(
+      packageConfigFile,
+      logger: logger,
+      throwOnError: throwOnError,
+    );
+  }
   final List<Dependency> transitiveDependencies = computeTransitiveDependencies(
     project,
-    packageConfig,
+    resolvedPackageConfig,
+    packageGraph: useSharedResources ? packageGraph : null,
   );
   for (final dependency in transitiveDependencies) {
     final String packageName = dependency.name;
-    final Package? package = packageConfig[packageName];
+    final Package? package = resolvedPackageConfig[packageName];
     if (package == null) {
       if (throwOnError) {
         throwToolExit('Could not locate package:$packageName. Try running `flutter pub get`');
       } else {
-        globals.logger.printTrace('Could not locate package:$packageName');
+        logger.printTrace('Could not locate package:$packageName');
         continue;
       }
     }
@@ -132,13 +211,85 @@ Future<List<Plugin>> findPlugins(FlutterProject project, {bool throwOnError = tr
       dependency.rootUri,
       project.manifest.dependencies,
       isDevDependency: dependency.isExclusiveDevDependency,
+      logger: logger,
       fileSystem: fs,
+      pubspecCache: pubspecCache,
     );
     if (plugin != null) {
       plugins.add(plugin);
     }
   }
-  return plugins;
+  return sortByDependencies(plugins);
+}
+
+/// Sorts [plugins] according to their dependency graph so that dependencies
+/// are listed before dependent plugins.
+///
+/// If multiple plugins have no dependency relationship with each other, they are
+/// sorted alphabetically by name to keep ordering stable and deterministic.
+/// If dependency cycles exist, cycles are broken predictably.
+List<Plugin> sortByDependencies(Iterable<Plugin> plugins) {
+  final pluginMap = <String, Plugin>{for (final Plugin p in plugins) p.name: p};
+  if (pluginMap.length <= 1) {
+    return plugins.toList();
+  }
+
+  final inDegree = <String, int>{};
+  final dependents = <String, List<String>>{
+    for (final String name in pluginMap.keys) name: <String>[],
+  };
+
+  for (final Plugin p in pluginMap.values) {
+    final Set<String> directDeps = p.dependencies
+        .where((String dep) => dep != p.name && pluginMap.containsKey(dep))
+        .toSet();
+    inDegree[p.name] = directDeps.length;
+    for (final dep in directDeps) {
+      dependents[dep]!.add(p.name);
+    }
+  }
+
+  final List<String> available =
+      inDegree.entries
+          .where((MapEntry<String, int> entry) => entry.value == 0)
+          .map((MapEntry<String, int> entry) => entry.key)
+          .toList()
+        ..sort();
+
+  final sortedPlugins = <Plugin>[];
+  final placed = <String>{};
+
+  while (placed.length < pluginMap.length) {
+    if (available.isEmpty) {
+      // Cycle detected among remaining unplaced plugins.
+      // Select the unplaced plugin with smallest in-degree, breaking ties alphabetically.
+      final List<String> unplaced = pluginMap.keys
+          .where((String k) => !placed.contains(k))
+          .toList();
+      unplaced.sort((String a, String b) {
+        final int degComp = inDegree[a]!.compareTo(inDegree[b]!);
+        return degComp != 0 ? degComp : a.compareTo(b);
+      });
+      available.add(unplaced.first);
+    }
+    final String current = available.removeAt(0);
+    if (placed.add(current)) {
+      sortedPlugins.add(pluginMap[current]!);
+      final newlyAvailable = <String>[];
+      for (final String dependent in dependents[current]!) {
+        inDegree[dependent] = inDegree[dependent]! - 1;
+        if (inDegree[dependent] == 0 && !placed.contains(dependent)) {
+          newlyAvailable.add(dependent);
+        }
+      }
+      if (newlyAvailable.isNotEmpty) {
+        available.addAll(newlyAvailable);
+        available.sort();
+      }
+    }
+  }
+
+  return sortedPlugins;
 }
 
 /// Plugin resolution type to determine the injection mechanism.
@@ -326,27 +477,6 @@ bool _writeFlutterPluginsList(
   }
 }
 
-/// Checks if the .flutter-plugins-dependencies file has any plugin
-/// dev dependencies with platform-specific implementations.
-bool flutterPluginsListHasDevDependencies(File pluginsFile) {
-  final String pluginsString = pluginsFile.readAsStringSync();
-  final pluginsJson = json.decode(pluginsString) as Map<String, dynamic>;
-  final plugins = pluginsJson[_kFlutterPluginsPluginListKey] as Map<String, dynamic>;
-
-  for (final MapEntry<String, dynamic> pluginEntries in plugins.entries) {
-    final platformPlugins = pluginEntries.value as List<dynamic>;
-    final bool hasDevDependencies = platformPlugins.cast<Map<String, dynamic>>().any(
-      (Map<String, dynamic> plugin) => plugin[_kFlutterPluginsDevDependencyKey] == true,
-    );
-
-    if (hasDevDependencies) {
-      return true;
-    }
-  }
-
-  return false;
-}
-
 /// Creates a map representation of the [plugins] for those supported by [platformKey].
 /// All given [plugins] must provide an implementation for the [platformKey].
 List<Map<String, Object>> _createPluginMapOfPlatform(List<Plugin> plugins, String platformKey) {
@@ -468,6 +598,28 @@ Future<void> _writeAndroidPluginRegistrant(FlutterProject project, List<Plugin> 
   );
 }
 
+const _iosSwiftPluginRegistryTemplate = '''
+//
+//  Generated file. Do not edit.
+//
+import {{framework}}
+import UIKit
+
+{{#methodChannelPlugins}}
+import {{name}}
+{{/methodChannelPlugins}}
+
+@objc public class GeneratedPluginRegistrant: NSObject {
+    @objc public static func register(with registry: FlutterPluginRegistry) {
+        {{#methodChannelPlugins}}
+        if let {{classVar}} = registry.registrar(forPlugin: "{{prefix}}{{class}}") {
+            {{prefix}}{{class}}.register(with: {{classVar}})
+        }
+        {{/methodChannelPlugins}}
+    }
+}
+''';
+
 const _objcPluginRegistryHeaderTemplate = '''
 //
 //  Generated file. Do not edit.
@@ -518,7 +670,7 @@ const _objcPluginRegistryImplementationTemplate = '''
 @end
 ''';
 
-const _swiftPluginRegistryTemplate = '''
+const _macosSwiftPluginRegistryTemplate = '''
 //
 //  Generated file. Do not edit.
 //
@@ -530,7 +682,12 @@ import Foundation
 import {{name}}
 {{/methodChannelPlugins}}
 
+{{#public}}
+public func RegisterGeneratedPlugins(registry: FlutterPluginRegistry) {
+{{/public}}
+{{^public}}
 func RegisterGeneratedPlugins(registry: FlutterPluginRegistry) {
+{{/public}}
   {{#methodChannelPlugins}}
   {{class}}.register(with: registry.registrar(forPlugin: "{{class}}"))
 {{/methodChannelPlugins}}
@@ -819,7 +976,12 @@ $_dartPluginRegisterWith
 }
 ''';
 
-Future<void> _writeIOSPluginRegistrant(FlutterProject project, List<Plugin> plugins) async {
+Future<void> writeIOSPluginRegistrant(
+  FlutterProject project,
+  List<Plugin> plugins, {
+  File? swiftPluginRegistrant,
+  TemplateRenderer? templateRenderer,
+}) async {
   final List<Plugin> methodChannelPlugins = _filterMethodChannelPlugins(
     plugins,
     IOSPlugin.kConfigKey,
@@ -840,20 +1002,28 @@ Future<void> _writeIOSPluginRegistrant(FlutterProject project, List<Plugin> plug
       _pluginRegistrantPodspecTemplate,
       context,
       registryDirectory.childFile('FlutterPluginRegistrant.podspec'),
-      globals.templateRenderer,
+      templateRenderer ?? globals.templateRenderer,
+    );
+  }
+  if (swiftPluginRegistrant != null) {
+    return _renderTemplateToFile(
+      _iosSwiftPluginRegistryTemplate,
+      context,
+      swiftPluginRegistrant,
+      templateRenderer ?? globals.templateRenderer,
     );
   }
   await _renderTemplateToFile(
     _objcPluginRegistryHeaderTemplate,
     context,
     project.ios.pluginRegistrantHeader,
-    globals.templateRenderer,
+    templateRenderer ?? globals.templateRenderer,
   );
   await _renderTemplateToFile(
     _objcPluginRegistryImplementationTemplate,
     context,
     project.ios.pluginRegistrantImplementation,
-    globals.templateRenderer,
+    templateRenderer ?? globals.templateRenderer,
   );
 }
 
@@ -950,8 +1120,22 @@ Future<void> _writeOhosPluginRegistrant(FlutterProject project, List<Plugin> plu
   );
 }
 
-
-Future<void> _writeMacOSPluginRegistrant(FlutterProject project, List<Plugin> plugins) async {
+/// Writes the macOS plugin registrant file for the given [project].
+///
+/// This method generates a Swift file that registers all provided [plugins] that
+/// have method channels.
+///
+/// The [pluginRegistrantImplementation] file can be used to override the default
+/// location where the registrant is written.
+///
+/// If [public] is true, the generated registration function will be public.
+Future<void> writeMacOSPluginRegistrant(
+  FlutterProject project,
+  List<Plugin> plugins, {
+  File? pluginRegistrantImplementation,
+  TemplateRenderer? templateRenderer,
+  bool public = false,
+}) async {
   final List<Plugin> methodChannelPlugins = _filterMethodChannelPlugins(
     plugins,
     MacOSPlugin.kConfigKey,
@@ -964,12 +1148,13 @@ Future<void> _writeMacOSPluginRegistrant(FlutterProject project, List<Plugin> pl
     'os': FlutterDarwinPlatform.macos.name,
     'framework': FlutterDarwinPlatform.macos.binaryName,
     'methodChannelPlugins': macosMethodChannelPlugins,
+    'public': public,
   };
   await _renderTemplateToFile(
-    _swiftPluginRegistryTemplate,
+    _macosSwiftPluginRegistryTemplate,
     context,
-    project.macos.managedDirectory.childFile('GeneratedPluginRegistrant.swift'),
-    globals.templateRenderer,
+    pluginRegistrantImplementation ?? project.macos.pluginRegistrantImplementation,
+    templateRenderer ?? globals.templateRenderer,
   );
 }
 
@@ -1195,8 +1380,26 @@ void _createPlatformPluginSymlinks(
     final name = pluginInfo[_kFlutterPluginsNameKey]! as String;
     final path = pluginInfo[_kFlutterPluginsPathKey]! as String;
     final Link link = symlinkDirectory.childLink(name);
-    if (link.existsSync()) {
-      continue;
+    // Inspect the entity on disk without following links. Link.existsSync()
+    // only returns true if the entity is specifically a link; if a conflicting
+    // non-link file or directory occupies link.path, or if an existing link
+    // points to an outdated target, it must be cleaned up before creating the
+    // new link to avoid FileSystemException collisions (such as
+    // ERROR_ALREADY_EXISTS on Windows or EEXIST on POSIX).
+    final FileSystemEntityType entityType = link.fileSystem.typeSync(link.path, followLinks: false);
+    if (entityType == FileSystemEntityType.link) {
+      try {
+        final String target = link.targetSync();
+        if (link.fileSystem.path.canonicalize(target) == link.fileSystem.path.canonicalize(path) &&
+            link.existsSync()) {
+          continue;
+        }
+      } on FileSystemException {
+        // Fall through to delete and recreate if resolving target throws.
+      }
+      ErrorHandlingFileSystem.deleteIfExists(link);
+    } else if (entityType != FileSystemEntityType.notFound) {
+      ErrorHandlingFileSystem.deleteIfExists(link, recursive: true);
     }
     try {
       link.createSync(path);
@@ -1225,14 +1428,25 @@ Future<void> refreshPluginsList(
   bool iosPlatform = false,
   bool macOSPlatform = false,
   bool forceCocoaPodsOnly = false,
+  bool forceSwiftPM = false,
+  PubspecCache? pubspecCache,
+  PackageGraph? packageGraph,
+  PackageConfig? packageConfig,
 }) async {
-  final List<Plugin> plugins = await findPlugins(project);
-  // Sort the plugins by name to keep ordering stable in generated files.
-  plugins.sort((Plugin left, Plugin right) => left.name.compareTo(right.name));
+  final List<Plugin> plugins = await findPlugins(
+    project,
+    logger: globals.logger,
+    pubspecCache: pubspecCache,
+    packageGraph: packageGraph,
+    packageConfig: packageConfig,
+  );
 
   var swiftPackageManagerEnabledIos = false;
   var swiftPackageManagerEnabledMacos = false;
-  if (!forceCocoaPodsOnly) {
+  if (forceSwiftPM) {
+    swiftPackageManagerEnabledIos = true;
+    swiftPackageManagerEnabledMacos = true;
+  } else if (!forceCocoaPodsOnly) {
     if (iosPlatform) {
       swiftPackageManagerEnabledIos = project.ios.usesSwiftPackageManager;
     }
@@ -1278,7 +1492,7 @@ Future<void> injectBuildTimePluginFilesForWebPlatform(
   FlutterProject project, {
   required Directory destination,
 }) async {
-  final List<Plugin> plugins = await findPlugins(project);
+  final List<Plugin> plugins = await findPlugins(project, logger: globals.logger);
   final Map<String, List<Plugin>> pluginsByPlatform = _resolvePluginImplementations(
     plugins,
     pluginResolutionType: _PluginResolutionType.nativeOrDart,
@@ -1311,10 +1525,19 @@ Future<void> injectPlugins(
   bool macOSPlatform = false,
   bool windowsPlatform = false,
   DarwinDependencyManagement? darwinDependencyManagement,
+  PubspecCache? pubspecCache,
+  PackageGraph? packageGraph,
+  PackageConfig? packageConfig,
   Iterable<String>? allowedPlugins,
   bool ohosPlatform = false,
 }) async {
-  final List<Plugin> plugins = await findPlugins(project);
+  final List<Plugin> plugins = await findPlugins(
+    project,
+    logger: globals.logger,
+    pubspecCache: pubspecCache,
+    packageGraph: packageGraph,
+    packageConfig: packageConfig,
+  );
 
   // Filter out dev dependencies for release builds.
   final List<Plugin> filteredPlugins;
@@ -1356,32 +1579,38 @@ Future<void> injectPlugins(
       pluginResolutionType: _PluginResolutionType.nativeOrDart,
     );
     if (iosPlatform) {
-      await _writeIOSPluginRegistrant(project, pluginsByPlatform[IOSPlugin.kConfigKey]!);
+      await writeIOSPluginRegistrant(project, pluginsByPlatform[IOSPlugin.kConfigKey]!);
     }
     if (macOSPlatform) {
-      await _writeMacOSPluginRegistrant(project, pluginsByPlatform[MacOSPlugin.kConfigKey]!);
+      await writeMacOSPluginRegistrant(project, pluginsByPlatform[MacOSPlugin.kConfigKey]!);
     }
     final DarwinDependencyManagement darwinDependencyManagerSetup =
         darwinDependencyManagement ??
         DarwinDependencyManagement(
           project: project,
-          plugins: plugins,
-          cocoapods: globals.cocoaPods!,
+          cocoapods: globals.cocoaPods,
           swiftPackageManager: SwiftPackageManager(
             fileSystem: globals.fs,
             templateRenderer: globals.templateRenderer,
+            processUtils: globals.processUtils,
+            config: globals.config,
+            logger: globals.logger,
           ),
           fileSystem: globals.fs,
           featureFlags: featureFlags,
-          logger: globals.logger,
           analytics: globals.analytics,
-          platform: globals.platform,
         );
     if (iosPlatform) {
-      await darwinDependencyManagerSetup.setUp(platform: FlutterDarwinPlatform.ios);
+      await darwinDependencyManagerSetup.setUp(
+        platform: FlutterDarwinPlatform.ios,
+        plugins: pluginsByPlatform[IOSPlugin.kConfigKey]!,
+      );
     }
     if (macOSPlatform) {
-      await darwinDependencyManagerSetup.setUp(platform: FlutterDarwinPlatform.macos);
+      await darwinDependencyManagerSetup.setUp(
+        platform: FlutterDarwinPlatform.macos,
+        plugins: pluginsByPlatform[MacOSPlugin.kConfigKey]!,
+      );
     }
   }
 }
@@ -1391,6 +1620,26 @@ Future<void> injectPlugins(
 /// Assumes [refreshPluginsList] has been called since last change to `pubspec.yaml`.
 bool hasPlugins(FlutterProject project) {
   return _readFileContent(project.flutterPluginsDependenciesFile) != null;
+}
+
+/// Resolves the plugin implementations for the platform specified by [platformKey].
+///
+/// Uses [_resolvePluginImplementations] with [_PluginResolutionType.nativeOrDart]
+/// to find which plugins are resolved for the given platform.
+///
+/// If [quiet] is true, validation and resolution errors or warnings will not
+/// be printed.
+List<Plugin> resolvePluginImplementationsForPlatform(
+  List<Plugin> plugins,
+  String platformKey, {
+  bool quiet = false,
+}) {
+  final Map<String, List<Plugin>> pluginsByPlatform = _resolvePluginImplementations(
+    plugins,
+    pluginResolutionType: _PluginResolutionType.nativeOrDart,
+    quiet: quiet,
+  );
+  return pluginsByPlatform[platformKey] ?? [];
 }
 
 /// Resolves the plugin implementations for all platforms.
@@ -1429,9 +1678,13 @@ List<PluginInterfaceResolution> resolvePlatformImplementation(
 /// see [resolvePlatformImplementation].
 ///
 /// Only plugins which provide the according platform implementation are returned.
+///
+/// If [quiet] is true, validation and resolution errors or warnings will not
+/// be printed.
 Map<String, List<Plugin>> _resolvePluginImplementations(
   List<Plugin> plugins, {
   required _PluginResolutionType pluginResolutionType,
+  bool quiet = false,
 }) {
   final pluginsByPlatform = <String, List<Plugin>>{
     AndroidPlugin.kConfigKey: <Plugin>[],
@@ -1455,6 +1708,7 @@ Map<String, List<Plugin>> _resolvePluginImplementations(
       plugins,
       platformKey,
       pluginResolutionType: pluginResolutionType,
+      quiet: quiet,
     );
 
     if (hasPlatformPluginPubspecError) {
@@ -1476,11 +1730,15 @@ Map<String, List<Plugin>> _resolvePluginImplementations(
 
 /// Resolves the plugins for the given [platformKey] (Dart-only or native
 /// implementations).
+///
+/// If [quiet] is true, validation and resolution errors or warnings will not
+/// be printed.
 (List<Plugin> pluginImplementations, bool hasPluginPubspecError, bool hasResolutionError)
 _resolvePluginImplementationsByPlatform(
   Iterable<Plugin> plugins,
   String platformKey, {
   _PluginResolutionType pluginResolutionType = _PluginResolutionType.nativeOrDart,
+  bool quiet = false,
 }) {
   var hasPluginPubspecError = false;
   var hasResolutionError = false;
@@ -1498,7 +1756,9 @@ _resolvePluginImplementationsByPlatform(
       pluginResolutionType: pluginResolutionType,
     );
     if (error != null) {
-      globals.printError(error);
+      if (!quiet) {
+        globals.printError(error);
+      }
       hasPluginPubspecError = true;
       continue;
     }
@@ -1537,18 +1797,22 @@ _resolvePluginImplementationsByPlatform(
           }
         } else {
           // Only warn, if neither an implementation for native nor for Dart is given.
-          globals.printWarning(
-            'Package ${plugin.name}:$platformKey references $defaultImplPluginName:$platformKey as the default plugin, but it does not provide an inline implementation.\n'
-            'Ask the maintainers of ${plugin.name} to either avoid referencing a default implementation via `platforms: $platformKey: default_package: $defaultImplPluginName` '
-            'or add an inline implementation to $defaultImplPluginName via `platforms: $platformKey:` `pluginClass` or `dartPluginClass`.\n',
-          );
+          if (!quiet) {
+            globals.printWarning(
+              'Package ${plugin.name}:$platformKey references $defaultImplPluginName:$platformKey as the default plugin, but it does not provide an inline implementation.\n'
+              'Ask the maintainers of ${plugin.name} to either avoid referencing a default implementation via `platforms: $platformKey: default_package: $defaultImplPluginName` '
+              'or add an inline implementation to $defaultImplPluginName via `platforms: $platformKey:` `pluginClass` or `dartPluginClass`.\n',
+            );
+          }
         }
       } else {
-        globals.printWarning(
-          'Package ${plugin.name}:$platformKey references $defaultImplPluginName:$platformKey as the default plugin, but the package does not exist, or is not a plugin package.\n'
-          'Ask the maintainers of ${plugin.name} to either avoid referencing a default implementation via `platforms: $platformKey: default_package: $defaultImplPluginName` '
-          'or create a plugin named $defaultImplPluginName.\n',
-        );
+        if (!quiet) {
+          globals.printWarning(
+            'Package ${plugin.name}:$platformKey references $defaultImplPluginName:$platformKey as the default plugin, but the package does not exist, or is not a plugin package.\n'
+            'Ask the maintainers of ${plugin.name} to either avoid referencing a default implementation via `platforms: $platformKey: default_package: $defaultImplPluginName` '
+            'or create a plugin named $defaultImplPluginName.\n',
+          );
+        }
       }
     }
     if (implementsPluginName != null) {
@@ -1570,16 +1834,17 @@ _resolvePluginImplementationsByPlatform(
       defaultPackage: defaultImplementations[implCandidatesEntry.key],
     );
     if (error != null) {
-      globals.printError(error);
+      if (!quiet) {
+        globals.printError(error);
+      }
       hasResolutionError = true;
     } else if (resolution != null) {
       pluginResolution[implCandidatesEntry.key] = resolution;
     }
   }
 
-  // Sort the plugins by name to keep ordering stable in generated files.
-  final List<Plugin> pluginImplementations = pluginResolution.values.toList()
-    ..sort((Plugin left, Plugin right) => left.name.compareTo(right.name));
+  // Sort the plugins by dependency order to ensure dependencies are initialized first.
+  final List<Plugin> pluginImplementations = sortByDependencies(pluginResolution.values);
   return (pluginImplementations, hasPluginPubspecError, hasResolutionError);
 }
 
@@ -1795,8 +2060,8 @@ bool _hasPluginInlineDartImpl(Plugin plugin, String platformKey) {
 
 /// Generates the Dart plugin registrant, which allows to bind a platform
 /// implementation of a Dart only plugin to its interface.
-/// The new entrypoint wraps [currentMainUri], adds the `_PluginRegistrant` class,
-/// and writes the file to `newMainDart` at [FlutterProject.dartPluginRegistrant].
+/// The new entrypoint adds the `_PluginRegistrant` class and writes the file to
+/// `newMainDart` at [FlutterProject.dartPluginRegistrant].
 ///
 /// [mainFile] is the main entrypoint file, for example: `/<app>/lib/main.dart`.
 ///
@@ -1807,10 +2072,9 @@ bool _hasPluginInlineDartImpl(Plugin plugin, String platformKey) {
 Future<void> generateMainDartWithPluginRegistrant(
   FlutterProject rootProject,
   PackageConfig packageConfig,
-  String currentMainUri,
   File mainFile,
 ) async {
-  final List<Plugin> plugins = await findPlugins(rootProject);
+  final List<Plugin> plugins = await findPlugins(rootProject, logger: globals.logger);
   final List<PluginInterfaceResolution> resolutions = resolvePlatformImplementation(
     plugins,
     selectDartPluginsOnly: true,
@@ -1821,7 +2085,6 @@ Future<void> generateMainDartWithPluginRegistrant(
     Cache.flutterRoot!,
   );
   final templateContext = <String, Object>{
-    'mainEntrypoint': currentMainUri,
     'dartLanguageVersion': entrypointVersion.toString(),
     AndroidPlugin.kConfigKey: <Object?>[],
     IOSPlugin.kConfigKey: <Object?>[],
@@ -1833,7 +2096,7 @@ Future<void> generateMainDartWithPluginRegistrant(
   final File newMainDart = rootProject.dartPluginRegistrant;
   if (resolutions.isEmpty) {
     try {
-      if (await newMainDart.exists()) {
+      if (newMainDart.existsSync()) {
         await newMainDart.delete();
       }
     } on FileSystemException catch (error) {

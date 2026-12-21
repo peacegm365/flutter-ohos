@@ -2,6 +2,8 @@
 // Use of this source code is governed by a BSD-style license that can be
 // found in the LICENSE file.
 
+import 'dart:ui' show ColorSpace;
+
 import 'package:flutter/foundation.dart';
 import 'package:flutter/material.dart';
 import 'package:flutter_test/flutter_test.dart';
@@ -133,34 +135,75 @@ void main() {
   test('HSVColor lerps hue correctly.', () {
     final output = <Color>[];
     const startColor = HSVColor.fromAHSV(1.0, 0.0, 1.0, 1.0);
-    const endColor = HSVColor.fromAHSV(1.0, 360.0, 1.0, 1.0);
+    const endColor = HSVColor.fromAHSV(1.0, 180.0, 1.0, 1.0);
 
     for (var t = -0.5; t < 1.5; t += 0.1) {
       output.add(HSVColor.lerp(startColor, endColor, t)!.toColor());
     }
     final expectedColors = <Color>[
-      const Color(0xff00ffff),
-      const Color(0xff0066ff),
-      const Color(0xff3300ff),
+      const Color(0xff8000ff),
       const Color(0xffcc00ff),
+      const Color(0xffff00e6),
       const Color(0xffff0099),
+      const Color(0xffff004c),
       const Color(0xffff0000),
+      const Color(0xffff4c00),
       const Color(0xffff9900),
+      const Color(0xffffe600),
       const Color(0xffccff00),
+      const Color(0xff80ff00),
       const Color(0xff33ff00),
+      const Color(0xff00ff19),
       const Color(0xff00ff66),
+      const Color(0xff00ffb2),
       const Color(0xff00ffff),
+      const Color(0xff00b3ff),
       const Color(0xff0066ff),
+      const Color(0xff001aff),
       const Color(0xff3300ff),
-      const Color(0xffcc00ff),
-      const Color(0xffff0099),
-      const Color(0xffff0000),
-      const Color(0xffff9900),
-      const Color(0xffccff00),
-      const Color(0xff33ff00),
-      const Color(0xff00ff66),
     ];
     expect(output, equals(expectedColors));
+  });
+
+  test('HSVColor lerps hue along the shortest arc.', () {
+    HSVColor at(double startHue, double endHue, double t) => HSVColor.lerp(
+      HSVColor.fromAHSV(1.0, startHue, 1.0, 1.0),
+      HSVColor.fromAHSV(1.0, endHue, 1.0, 1.0),
+      t,
+    )!;
+
+    expect(at(300.0, 60.0, 0.25).hue, moreOrLessEquals(330.0));
+    expect(at(300.0, 60.0, 0.5).hue, moreOrLessEquals(0.0));
+    expect(at(300.0, 60.0, 0.75).hue, moreOrLessEquals(30.0));
+
+    expect(at(60.0, 300.0, 0.25).hue, moreOrLessEquals(30.0));
+    expect(at(60.0, 300.0, 0.5).hue, moreOrLessEquals(0.0));
+    expect(at(60.0, 300.0, 0.75).hue, moreOrLessEquals(330.0));
+
+    expect(at(350.0, 10.0, 0.5).hue, moreOrLessEquals(0.0));
+    expect(at(10.0, 350.0, 0.5).hue, moreOrLessEquals(0.0));
+
+    expect(at(20.0, 200.0, 0.5).hue, moreOrLessEquals(110.0));
+    expect(at(0.0, 90.0, 0.5).hue, moreOrLessEquals(45.0));
+
+    expect(at(0.0, 360.0, 0.5).hue, moreOrLessEquals(0.0));
+
+    expect(at(300.0, 60.0, 1.5).hue, moreOrLessEquals(120.0));
+    expect(at(300.0, 60.0, -0.5).hue, moreOrLessEquals(240.0));
+  });
+
+  test('HSVColor lerps antipodal hues reversibly.', () {
+    HSVColor at(double startHue, double endHue, double t) => HSVColor.lerp(
+      HSVColor.fromAHSV(1.0, startHue, 1.0, 1.0),
+      HSVColor.fromAHSV(1.0, endHue, 1.0, 1.0),
+      t,
+    )!;
+
+    expect(at(0.0, 180.0, 0.5).hue, moreOrLessEquals(90.0));
+    expect(at(180.0, 0.0, 0.5).hue, moreOrLessEquals(90.0));
+
+    expect(at(60.0, 240.0, 0.75).hue, moreOrLessEquals(195.0));
+    expect(at(240.0, 60.0, 0.25).hue, moreOrLessEquals(195.0));
   });
 
   test('HSVColor lerps saturation correctly.', () {
@@ -376,34 +419,75 @@ void main() {
   test('HSLColor lerps hue correctly.', () {
     final output = <Color>[];
     const startColor = HSLColor.fromAHSL(1.0, 0.0, 0.5, 0.5);
-    const endColor = HSLColor.fromAHSL(1.0, 360.0, 0.5, 0.5);
+    const endColor = HSLColor.fromAHSL(1.0, 180.0, 0.5, 0.5);
 
     for (var t = -0.5; t < 1.5; t += 0.1) {
       output.add(HSLColor.lerp(startColor, endColor, t)!.toColor());
     }
     final expectedColors = <Color>[
-      const Color(0xff40bfbf),
-      const Color(0xff4073bf),
-      const Color(0xff5940bf),
+      const Color(0xff8040bf),
       const Color(0xffa640bf),
+      const Color(0xffbf40b3),
       const Color(0xffbf408c),
+      const Color(0xffbf4066),
       const Color(0xffbf4040),
+      const Color(0xffbf6640),
       const Color(0xffbf8c40),
+      const Color(0xffbfb340),
       const Color(0xffa6bf40),
+      const Color(0xff80bf40),
       const Color(0xff59bf40),
+      const Color(0xff40bf4c),
       const Color(0xff40bf73),
+      const Color(0xff40bf99),
       const Color(0xff40bfbf),
+      const Color(0xff4099bf),
       const Color(0xff4073bf),
+      const Color(0xff404dbf),
       const Color(0xff5940bf),
-      const Color(0xffa640bf),
-      const Color(0xffbf408c),
-      const Color(0xffbf4040),
-      const Color(0xffbf8c40),
-      const Color(0xffa6bf40),
-      const Color(0xff59bf40),
-      const Color(0xff40bf73),
     ];
     expect(output, equals(expectedColors));
+  });
+
+  test('HSLColor lerps hue along the shortest arc.', () {
+    HSLColor at(double startHue, double endHue, double t) => HSLColor.lerp(
+      HSLColor.fromAHSL(1.0, startHue, 0.5, 0.5),
+      HSLColor.fromAHSL(1.0, endHue, 0.5, 0.5),
+      t,
+    )!;
+
+    expect(at(300.0, 60.0, 0.25).hue, moreOrLessEquals(330.0));
+    expect(at(300.0, 60.0, 0.5).hue, moreOrLessEquals(0.0));
+    expect(at(300.0, 60.0, 0.75).hue, moreOrLessEquals(30.0));
+
+    expect(at(60.0, 300.0, 0.25).hue, moreOrLessEquals(30.0));
+    expect(at(60.0, 300.0, 0.5).hue, moreOrLessEquals(0.0));
+    expect(at(60.0, 300.0, 0.75).hue, moreOrLessEquals(330.0));
+
+    expect(at(350.0, 10.0, 0.5).hue, moreOrLessEquals(0.0));
+    expect(at(10.0, 350.0, 0.5).hue, moreOrLessEquals(0.0));
+
+    expect(at(20.0, 200.0, 0.5).hue, moreOrLessEquals(110.0));
+    expect(at(0.0, 90.0, 0.5).hue, moreOrLessEquals(45.0));
+
+    expect(at(0.0, 360.0, 0.5).hue, moreOrLessEquals(0.0));
+
+    expect(at(300.0, 60.0, 1.5).hue, moreOrLessEquals(120.0));
+    expect(at(300.0, 60.0, -0.5).hue, moreOrLessEquals(240.0));
+  });
+
+  test('HSLColor lerps antipodal hues reversibly.', () {
+    HSLColor at(double startHue, double endHue, double t) => HSLColor.lerp(
+      HSLColor.fromAHSL(1.0, startHue, 0.5, 0.5),
+      HSLColor.fromAHSL(1.0, endHue, 0.5, 0.5),
+      t,
+    )!;
+
+    expect(at(0.0, 180.0, 0.5).hue, moreOrLessEquals(90.0));
+    expect(at(180.0, 0.0, 0.5).hue, moreOrLessEquals(90.0));
+
+    expect(at(60.0, 240.0, 0.75).hue, moreOrLessEquals(195.0));
+    expect(at(240.0, 60.0, 0.25).hue, moreOrLessEquals(195.0));
   });
 
   test('HSLColor lerps saturation correctly.', () {
@@ -538,6 +622,57 @@ void main() {
             '$name: HSLColor.fromColor($debugColorConstructor) should be close to HSLColor.fromAHSL(1.0, $hue, $sHSL, $l)',
       );
     }
+  });
+
+  // Verifies that P3-to-sRGB color conversion operates in linear light.
+  // Mid-range values expose the gamma nonlinearity: the correct pipeline
+  // is EOTF(decode) -> 3x3 matrix -> OETF(encode).
+  test('Display P3 to extended sRGB color conversion', () {
+    // P3 #1ECAD3 (30/255, 202/255, 211/255)
+    const p3Color = Color.from(
+      alpha: 1.0,
+      red: 30 / 255.0,
+      green: 202 / 255.0,
+      blue: 211 / 255.0,
+      colorSpace: ColorSpace.displayP3,
+    );
+
+    final Color esrgb = p3Color.withValues(colorSpace: ColorSpace.extendedSRGB);
+    expect(esrgb.colorSpace, ColorSpace.extendedSRGB);
+
+    // Correct values from linearize -> matrix -> encode pipeline.
+    // The red channel must be strongly negative for a P3 teal in extended sRGB.
+    // Correct: ~-0.376. Wrong (gamma-encoded matrix): ~-0.120.
+    expect(esrgb.r, within<double>(distance: 0.01, from: -0.376));
+    expect(esrgb.g, within<double>(distance: 0.01, from: 0.807));
+    expect(esrgb.b, within<double>(distance: 0.01, from: 0.837));
+  });
+
+  test('Display P3 pure green to extended sRGB', () {
+    const p3Green = Color.from(
+      alpha: 1.0,
+      red: 0.0,
+      green: 1.0,
+      blue: 0.0,
+      colorSpace: ColorSpace.displayP3,
+    );
+    final Color esrgb = p3Green.withValues(colorSpace: ColorSpace.extendedSRGB);
+
+    // P3 pure green -> extended sRGB should have negative red and blue.
+    // Correct: R ~-0.512, G ~1.018, B ~-0.311
+    expect(esrgb.r, within<double>(distance: 0.01, from: -0.512));
+    expect(esrgb.g, within<double>(distance: 0.01, from: 1.018));
+    expect(esrgb.b, within<double>(distance: 0.01, from: -0.311));
+  });
+
+  test('sRGB to Display P3 round-trip', () {
+    const srgbColor = Color.from(alpha: 1.0, red: 0.5, green: 0.3, blue: 0.8);
+    // sRGB -> P3 -> sRGB should round-trip.
+    final Color p3 = srgbColor.withValues(colorSpace: ColorSpace.displayP3);
+    final Color backToSrgb = p3.withValues(colorSpace: ColorSpace.extendedSRGB);
+    expect(backToSrgb.r, within<double>(distance: 0.01, from: srgbColor.r));
+    expect(backToSrgb.g, within<double>(distance: 0.01, from: srgbColor.g));
+    expect(backToSrgb.b, within<double>(distance: 0.01, from: srgbColor.b));
   });
 
   test('ColorSwatch test', () {

@@ -112,13 +112,18 @@ typedef SemanticsUpdateCallback = void Function(SemanticsUpdate update);
 ///
 /// Use [ChildSemanticsConfigurationsResultBuilder] to generate the return
 /// value.
-typedef ChildSemanticsConfigurationsDelegate =
-    ChildSemanticsConfigurationsResult Function(List<SemanticsConfiguration>);
+typedef ChildSemanticsConfigurationsDelegate = ChildSemanticsConfigurationsResult Function(
+  List<SemanticsConfiguration>,
+);
 
 /// Controls how accessibility focus is blocked.
 ///
-/// This is typically used to prevent screen readers
-/// from focusing on parts of the UI.
+/// This is typically used to prevent screen readers from focusing on parts
+/// of the UI.
+///
+/// Setting this property also blocks the reporting of keyboard focusability
+/// for the semantics node, but it does not affect the actual keyboard focus
+/// handled by [FocusNode].
 enum AccessibilityFocusBlockType {
   /// Accessibility focus is **not blocked**.
   none,
@@ -185,6 +190,7 @@ sealed class _DebugSemanticsRoleChecks {
       SemanticsRole.form => _noCheckRequired,
       SemanticsRole.loadingSpinner => _noCheckRequired,
       SemanticsRole.progressBar => _semanticsProgressBar,
+      SemanticsRole.slider => _semanticsSlider,
       // TODO(chunhtai): add checks when the roles are used in framework.
       // https://github.com/flutter/flutter/issues/159741.
       SemanticsRole.dragHandle => _unimplemented,
@@ -210,41 +216,102 @@ sealed class _DebugSemanticsRoleChecks {
     final SemanticsData data = node.getSemanticsData();
 
     // Check if value is present
-    if (data.value.isEmpty) {
-      return FlutterError('A progress bar must have a value');
+    if (data.value.isEmpty ||
+        (data.minValue?.isEmpty ?? true) ||
+        (data.maxValue?.isEmpty ?? true)) {
+      return FlutterError('A progress bar must have a value, a minValue, a maxValue.');
     }
 
-    // Check if minValue and maxValue are present
-    if (data.minValue?.isEmpty ?? true) {
-      return FlutterError('A progress bar must have a minValue');
-    }
+    final double? minVal = double.tryParse(data.minValue!);
+    final double? maxVal = double.tryParse(data.maxValue!);
+    // The value can either be a direct number fall within the min and max range
+    // or a percentage number between 0% and 100%
+    final double? currentValue = double.tryParse(data.value);
+    final double? percentValue = data.value.endsWith('%')
+        ? double.tryParse(data.value.substring(0, data.value.length - 1))
+        : null;
 
-    if (data.maxValue?.isEmpty ?? true) {
-      return FlutterError('A progress bar must have a maxValue');
-    }
-
-    // Validate that value is within min and max range
-    try {
-      final double currentValue = double.parse(data.value);
-      final double minVal = double.parse(data.minValue!);
-      final double maxVal = double.parse(data.maxValue!);
-
-      if (currentValue < minVal || currentValue > maxVal) {
-        return FlutterError(
-          'Progress bar value ($currentValue) must be between minValue ($minVal) and maxValue ($maxVal)',
-        );
-      }
-
-      if (minVal >= maxVal) {
-        return FlutterError('Progress bar minValue ($minVal) must be less than maxValue ($maxVal)');
-      }
-    } catch (e) {
+    if (minVal == null || maxVal == null || (currentValue == null && percentValue == null)) {
       return FlutterError(
         'Progress bar value, minValue, and maxValue must be valid numbers. '
         'value: "${data.value}", minValue: "${data.minValue}", maxValue: "${data.maxValue}"',
       );
     }
 
+    // Validate min/max relation since both are guaranteed to be valid numbers.
+    if (minVal >= maxVal) {
+      return FlutterError(
+        'Progress bar minValue (${data.minValue}) must be less than maxValue (${data.maxValue})',
+      );
+    }
+    // If the value is a number, it must be between min and max.
+    if (currentValue != null) {
+      if (currentValue < minVal || currentValue > maxVal) {
+        return FlutterError(
+          'Progress bar value (${data.value}) must be between minValue (${data.minValue}) and maxValue (${data.maxValue})',
+        );
+      }
+      return null;
+    }
+
+    // If the value is a percentage string (e.g., "50%"), it must be between 0% and 100%.
+    if (percentValue != null && (percentValue < 0 || percentValue > 100)) {
+      return FlutterError(
+        'Progress bar percentage value (${data.value}) must be between 0% and 100%',
+      );
+    }
+
+    return null;
+  }
+
+  static FlutterError? _semanticsSlider(SemanticsNode node) {
+    final SemanticsData data = node.getSemanticsData();
+
+    // Check if value is present
+    if (data.value.isEmpty) {
+      return FlutterError('A slider must have a value');
+    }
+
+    // Check if minValue and maxValue are present
+    if (data.minValue?.isEmpty ?? true) {
+      return FlutterError('A slider must have a minValue');
+    }
+
+    if (data.maxValue?.isEmpty ?? true) {
+      return FlutterError('A slider must have a maxValue');
+    }
+
+    // Validate that value is within min and max range
+    try {
+      final double currentValue = double.parse(data.value.replaceAll('%', ''));
+      final double minVal = double.parse(data.minValue!);
+      final double maxVal = double.parse(data.maxValue!);
+
+      if (minVal >= maxVal) {
+        return FlutterError(
+          'Slider minValue (${data.minValue}) must be less than maxValue (${data.maxValue})',
+        );
+      }
+
+      if (data.value.contains('%')) {
+        if (currentValue < 0.0 || currentValue > 100.0) {
+          return FlutterError(
+            'Slider percentage value (${data.value}) must be between 0% and 100%',
+          );
+        }
+      } else {
+        if (currentValue < minVal || currentValue > maxVal) {
+          return FlutterError(
+            'Slider value (${data.value}) must be between minValue (${data.minValue}) and maxValue (${data.maxValue})',
+          );
+        }
+      }
+    } on FormatException {
+      return FlutterError(
+        'Slider value, minValue, and maxValue must be valid numbers. '
+        'value: "${data.value}", minValue: "${data.minValue}", maxValue: "${data.maxValue}"',
+      );
+    }
     return null;
   }
 
@@ -1362,6 +1429,38 @@ class SemanticsData with Diagnosticable {
   /// Whether [actions] contains the given action.
   bool hasAction(SemanticsAction action) => (actions & action.index) != 0;
 
+  /// Returns a JSON-compatible map representation of this object.
+  ///
+  /// Used by debugging tools and VM service extensions such as
+  /// `ext.flutter.accessibility.getSemanticsTree`.
+  Map<String, Object?> toJson() {
+    final flagsList = <String>[
+      for (final SemanticsFlag flag in SemanticsFlag.values)
+        if (hasFlag(flag)) flag.name,
+    ];
+    final actionsList = <String>[
+      for (final SemanticsAction action in SemanticsAction.values)
+        if (hasAction(action)) action.name,
+    ];
+    return <String, Object?>{
+      'label': label,
+      'value': value,
+      'hint': hint,
+      'tooltip': tooltip,
+      'increasedValue': increasedValue,
+      'decreasedValue': decreasedValue,
+      'flags': flagsList,
+      'actions': actionsList,
+      'rect': <String, double>{
+        'left': rect.left,
+        'top': rect.top,
+        'width': rect.width,
+        'height': rect.height,
+      },
+      'transform': ?transform?.storage.toList(),
+    };
+  }
+
   @override
   String toStringShort() => objectRuntimeType(this, 'SemanticsData');
 
@@ -1797,9 +1896,8 @@ class SemanticsProperties extends DiagnosticableTree {
 
   /// If non-null, indicates that this subtree represents a header.
   ///
-  /// A header divides into sections. For example, an address book application
-  /// might define headers A, B, C, etc. to divide the list of alphabetically
-  /// sorted contacts into sections.
+  /// A header is typically the top element of a page or section, such as a
+  /// page title or app bar title.
   final bool? header;
 
   /// If non-null, indicates that this subtree represents a text field.
@@ -1841,7 +1939,7 @@ class SemanticsProperties extends DiagnosticableTree {
 
   /// If non-null, whether the node currently holds input focus.
   ///
-  /// If null, the node is not fosusable.
+  /// If null, the node is not focusable.
   ///
   /// At most one node in the tree should hold input focus at any point in time,
   /// and it should not be set to true if [focusable] is false.
@@ -1989,6 +2087,11 @@ class SemanticsProperties extends DiagnosticableTree {
   /// It's usually used for UI testing with tools that work by querying the
   /// native accessibility, like UIAutomator, XCUITest, or Appium. It can be
   /// matched with [CommonFinders.bySemanticsIdentifier].
+  ///
+  /// When set, this property implicitly forces the creation of a new
+  /// [SemanticsNode] (equivalent to setting `container` to true in
+  /// [Semantics]). This ensures the identifier is always attached to its
+  /// own node and is not merged into an ancestor.
   ///
   /// On Android, this is used for `AccessibilityNodeInfo.setViewIdResourceName`.
   /// It'll be appear in accessibility hierarchy as `resource-id`.
@@ -2220,7 +2323,11 @@ class SemanticsProperties extends DiagnosticableTree {
 
   /// The heading level in the document structure.
   ///
-  /// Screen readers will use this value to determine which part of the page
+  /// A heading divides content into sections. For example, an address book
+  /// application might define headings A, B, C, etc. to divide the list of
+  /// alphabetically sorted contacts into sections.
+  ///
+  /// Screen readers use this value to determine which part of the page
   /// structure this heading represents. A level 1 heading usually indicates
   /// the main heading of a page, a level 2 heading the first subsection,
   /// a level 3 is a subsection of that, and so on.
@@ -2753,16 +2860,12 @@ class SemanticsNode with DiagnosticableTreeMixin {
   ///
   /// Each semantic node has a unique identifier that is assigned when the node
   /// is created.
-  SemanticsNode({this.key, VoidCallback? showOnScreen})
-    : _id = _generateNewId(),
-      _showOnScreen = showOnScreen;
+  SemanticsNode({this.key, this._showOnScreen}) : _id = _generateNewId();
 
   /// Creates a semantic node to represent the root of the semantics tree.
   ///
   /// The root node is assigned an identifier of zero.
-  SemanticsNode.root({this.key, VoidCallback? showOnScreen, required SemanticsOwner owner})
-    : _id = 0,
-      _showOnScreen = showOnScreen {
+  SemanticsNode.root({this.key, this._showOnScreen, required SemanticsOwner owner}) : _id = 0 {
     attach(owner);
   }
 
@@ -3254,12 +3357,29 @@ class SemanticsNode with DiagnosticableTreeMixin {
     owner!._nodes.remove(id);
     owner!._detachedNodes.add(this);
 
+    if (_traversalChildIdentifier case final Object identifier?) {
+      owner!._traversalParentNodes[identifier]?._markDirty();
+    }
+    // If a traversal parent detaches while its traversal children remain
+    // attached, mark their hit-test parents dirty so they drop the orphaned
+    // traversal children from childrenInHitTestOrder.
+    if (_traversalParentIdentifier case final Object identifier?) {
+      if (owner!._traversalChildNodes[identifier] case final Set<SemanticsNode> childNodes?) {
+        for (final childNode in childNodes) {
+          childNode.parent?._markDirty();
+        }
+      }
+    }
+
     // Clean up the according entry in owner._traversalParentNodes map.
     owner!._traversalParentNodes.removeWhere((Object key, SemanticsNode node) => node == this);
     // Clean up this node from the value set in owner._traversalChildNodes map.
     for (final Set<SemanticsNode> childSet in owner!._traversalChildNodes.values) {
       childSet.removeWhere((SemanticsNode node) => node == this);
     }
+    owner!._traversalChildNodes.removeWhere(
+      (Object key, Set<SemanticsNode> value) => value.isEmpty,
+    );
 
     _owner = null;
     assert(parent == null || attached == parent!.attached);
@@ -3337,7 +3457,11 @@ class SemanticsNode with DiagnosticableTreeMixin {
         _traversalChildIdentifier != config._traversalChildIdentifier ||
         _traversalParentIdentifier != config._traversalParentIdentifier ||
         _minValue != config._minValue ||
-        _maxValue != config._maxValue;
+        _maxValue != config._maxValue ||
+        !mapEquals<CustomSemanticsAction, VoidCallback>(
+          _customSemanticsActions,
+          config._customSemanticsActions,
+        );
   }
 
   // TAGS, LABELS, ACTIONS
@@ -3657,6 +3781,23 @@ class SemanticsNode with DiagnosticableTreeMixin {
 
   bool _canPerformAction(SemanticsAction action) => _actions.containsKey(action);
 
+  /// Whether this node can perform the specific [CustomSemanticsAction]
+  /// identified by [actionId].
+  bool _canPerformCustomAction(int actionId) {
+    final CustomSemanticsAction? customAction = CustomSemanticsAction.getAction(actionId);
+    return customAction != null && _customSemanticsActions.containsKey(customAction);
+  }
+
+  /// Whether this node can handle [action], taking [args] into account for
+  /// custom actions so that nodes which only have *other* custom actions
+  /// registered are not treated as candidates.
+  bool _canHandleAction(SemanticsAction action, Object? args) {
+    if (action == SemanticsAction.customAction) {
+      return args is int && _canPerformCustomAction(args);
+    }
+    return _canPerformAction(action);
+  }
+
   static final SemanticsConfiguration _kEmptyConfig = SemanticsConfiguration();
 
   /// Reconfigures the properties of this object to describe the configuration
@@ -3686,6 +3827,12 @@ class SemanticsNode with DiagnosticableTreeMixin {
 
     final mergeAllDescendantsIntoThisNodeValueChanged =
         _mergeAllDescendantsIntoThisNode != config.isMergingSemanticsOfDescendants;
+
+    // Changing whether this node is a traversal child affects whether its
+    // hit-test parent includes it in traversal and hit-test child lists.
+    if (_traversalChildIdentifier != config.traversalChildIdentifier) {
+      parent?._markDirty();
+    }
 
     _identifier = config.identifier;
     _traversalParentIdentifier = config.traversalParentIdentifier;
@@ -4005,8 +4152,65 @@ class SemanticsNode with DiagnosticableTreeMixin {
     return childrenInTraversalOrder;
   }
 
+  // Returns true if this node is a grafted traversal child whose traversal
+  // parent is missing (or itself skipped) in the semantics tree.
+  bool _shouldSkipInHitTest([Set<SemanticsNode>? visited]) {
+    if (kIsWeb) {
+      return false;
+    }
+    if (_isTraversalChild && !(parent?._isTraversalParent ?? false)) {
+      final SemanticsNode? traversalParent =
+          owner!._traversalParentNodes[_traversalChildIdentifier];
+      if (traversalParent == null) {
+        return true;
+      }
+      visited ??= <SemanticsNode>{};
+      if (!visited.add(this)) {
+        return false;
+      }
+      return traversalParent._isSkippedInHitTestTree(visited);
+    }
+    return false;
+  }
+
+  // Returns true if this node or any of its hit-test ancestors is skipped due
+  // to a missing traversal parent.
+  bool _isSkippedInHitTestTree([Set<SemanticsNode>? visited]) {
+    if (kIsWeb) {
+      return false;
+    }
+    SemanticsNode? current = this;
+    while (current != null) {
+      if (current._shouldSkipInHitTest(visited)) {
+        return true;
+      }
+      current = current.parent;
+    }
+    return false;
+  }
+
+  List<SemanticsNode> _childrenInHitTestOrder() {
+    if (_children == null) {
+      return const <SemanticsNode>[];
+    }
+    if (kIsWeb || _isTraversalParent) {
+      return _children!;
+    }
+
+    // If a child node is not in the traversal tree after grafting, it is
+    // dropped from the hit-test tree to keep the two trees in sync.
+    // Otherwise, the user might accidentally hit test a node that cannot
+    // be traversed.
+    return _children!.where((SemanticsNode child) => !child._shouldSkipInHitTest()).toList();
+  }
+
+  Int32List _childrenIdInHitTestOrder() {
+    final List<SemanticsNode> children = _childrenInHitTestOrder();
+    return Int32List.fromList(children.reversed.map<int>((SemanticsNode node) => node.id).toList());
+  }
+
   void _addToUpdate(SemanticsUpdateBuilder builder, Set<int> customSemanticsActionIdsUpdate) {
-    assert(_dirty || _isTraversalParent);
+    assert(_dirty);
     final SemanticsData data = getSemanticsData();
     assert(() {
       final FlutterError? error = _DebugSemanticsRoleChecks._checkSemanticsData(this);
@@ -4043,14 +4247,7 @@ class SemanticsNode with DiagnosticableTreeMixin {
       }
     } else {
       childrenInTraversalOrder = _childrenIdInTraversalOrder();
-
-      final int childCount = _children!.length;
-      // _children is sorted in paint order, so we invert it to get the hit test
-      // order.
-      childrenInHitTestOrder = Int32List(childCount);
-      for (int i = childCount - 1; i >= 0; i -= 1) {
-        childrenInHitTestOrder[i] = _children![childCount - i - 1].id;
-      }
+      childrenInHitTestOrder = _childrenIdInHitTestOrder();
     }
 
     Int32List? customSemanticsActionIds;
@@ -4153,7 +4350,7 @@ class SemanticsNode with DiagnosticableTreeMixin {
         // order, is the child of the traversal child. In this case, no grafting
         // needed, otherwise, it will cause infinite loop.
         SemanticsNode? traversalParent =
-            owner!._traversalParentNodes[child.getSemanticsData().traversalChildIdentifier];
+            owner!._traversalParentNodes[child._traversalChildIdentifier];
         final int? traversalParentId = traversalParent?.id;
         while (traversalParent != null) {
           if (traversalParent == child) {
@@ -4267,7 +4464,25 @@ class SemanticsNode with DiagnosticableTreeMixin {
     if (!attached) {
       return;
     }
-    SystemChannels.accessibility.send(event.toMap(nodeId: id));
+    SystemChannels.accessibility
+        .send(event.toMap(nodeId: id))
+        .then(
+          (dynamic _) {},
+          onError: (Object error, StackTrace stack) {
+            FlutterError.reportError(
+              FlutterErrorDetails(
+                exception: error,
+                stack: stack,
+                library: 'semantics library',
+                context: ErrorDescription('while sending accessibility event'),
+                informationCollector: () => <DiagnosticsNode>[
+                  DiagnosticsProperty<SemanticsEvent>('event', event),
+                  DiagnosticsProperty<SemanticsNode>('node', this),
+                ],
+              ),
+            );
+          },
+        );
   }
 
   bool _debugIsActionBlocked(SemanticsAction action) {
@@ -4471,8 +4686,31 @@ class SemanticsNode with DiagnosticableTreeMixin {
     }
 
     return switch (childOrder) {
-      DebugSemanticsDumpOrder.inverseHitTest => _children!,
+      DebugSemanticsDumpOrder.inverseHitTest => _childrenInHitTestOrder(),
       DebugSemanticsDumpOrder.traversalOrder => _childrenInTraversalOrder(),
+    };
+  }
+
+  /// Returns a JSON-compatible map representation of this node and its children
+  /// identifiers.
+  ///
+  /// Used by debugging tools and VM service extensions such as
+  /// `ext.flutter.accessibility.getSemanticsTree`.
+  Map<String, Object?> toJson() {
+    final SemanticsData data = getSemanticsData();
+    final List<SemanticsNode> traversalChildren = debugListChildrenInOrder(
+      DebugSemanticsDumpOrder.traversalOrder,
+    );
+    final List<SemanticsNode> hitTestChildren = debugListChildrenInOrder(
+      DebugSemanticsDumpOrder.inverseHitTest,
+    );
+    return <String, Object?>{
+      'id': id,
+      ...data.toJson(),
+      'childrenInTraversalOrder': <int>[
+        for (final SemanticsNode child in traversalChildren) child.id,
+      ],
+      'childrenInHitTestOrder': <int>[for (final SemanticsNode child in hitTestChildren) child.id],
     };
   }
 }
@@ -4821,6 +5059,9 @@ class SemanticsOwner extends ChangeNotifier {
   /// If the semantics tree is empty, returns null.
   SemanticsNode? get rootSemanticsNode => _nodes[0];
 
+  /// Returns the [SemanticsNode] with the given [id], if any.
+  SemanticsNode? getSemanticsNode(int id) => _nodes[id];
+
   @override
   void dispose() {
     assert(debugMaybeDispatchDisposed(this));
@@ -4921,12 +5162,98 @@ class SemanticsOwner extends ChangeNotifier {
           }
         }
 
+        // Track whether this node was already registered as the traversal
+        // parent for its current identifier before refreshing the map.
+        final bool hadSameTraversalParent =
+            node._isTraversalParent &&
+            _traversalParentNodes[node.traversalParentIdentifier!] == node;
+
         // Clean up the dirty entry in owner._traversalParentNodes map because it
-        // will be updated later.
-        _traversalParentNodes.removeWhere((Object key, SemanticsNode oldNode) => node == oldNode);
+        // will be updated later. If the node's traversalParentIdentifier changed,
+        // mark the hit-test parents of its former traversal children dirty so
+        // they can update childrenInHitTestOrder.
+        _traversalParentNodes.removeWhere((Object key, SemanticsNode oldNode) {
+          if (node == oldNode) {
+            if (!kIsWeb && key != node.traversalParentIdentifier) {
+              if (_traversalChildNodes[key] case final Set<SemanticsNode> childNodes?) {
+                for (final childNode in childNodes) {
+                  if (childNode.parent != null && !visitedNodes.contains(childNode.parent)) {
+                    childNode.parent!._markDirty();
+                  }
+                }
+              }
+            }
+            return true;
+          }
+          return false;
+        });
         // Clean up the node from the value set in owner._traversalChildNodes.
         for (final Set<SemanticsNode> childSet in _traversalChildNodes.values) {
           childSet.removeWhere((SemanticsNode oldNode) => node == oldNode);
+        }
+        _traversalChildNodes.removeWhere((Object key, Set<SemanticsNode> value) => value.isEmpty);
+        final bool isTraversalParent = node._isTraversalParent;
+        final bool isTraversalChild = node._isTraversalChild;
+
+        // If the node is a traversal parent, then add it to the
+        // _traversalParentNodes map for later grafting. Similarly, add the node
+        // to the _traversalChildNodes map if it is a traversal child.
+        if (isTraversalParent) {
+          assert(
+            !_traversalParentNodes.containsKey(node._traversalParentIdentifier) ||
+                _traversalParentNodes[node.traversalParentIdentifier!] == node,
+            'The traversalParentIdentifier must be unique. No two semantics nodes can share the same traversalParentIdentifier.',
+          );
+          _traversalParentNodes[node.traversalParentIdentifier!] = node;
+        } else if (isTraversalChild) {
+          _traversalChildNodes
+              .putIfAbsent(node.traversalChildIdentifier!, () => <SemanticsNode>{})
+              .add(node);
+        }
+
+        if (!kIsWeb) {
+          if (node._isTraversalChild) {
+            // If the node has a non-null `_traversalChildIdentifier`, it indicates
+            // that its hit-test parent and traversal parent are different, and
+            // its traversal parent should update its children to include this node.
+            // Therefore, its traversal parent node should be visited for later
+            // grafting, in order to generate a correct `childrenInTraversalOrder`.
+            // This is typically used in `OverlayPortal` widget.
+            final SemanticsNode? parentNode = _traversalParentNodes[node.traversalChildIdentifier];
+            if (parentNode != null && !visitedNodes.contains(parentNode)) {
+              parentNode._markDirty();
+            }
+          }
+          if (node._isTraversalParent) {
+            // Mark attached traversal children dirty so they recompute their
+            // traversal transform. If this traversal parent was newly registered,
+            // also mark each traversal child's hit-test parent and unmerged
+            // descendants dirty so previously skipped nodes are included in the
+            // semantics update.
+            final Set<SemanticsNode>? childNodes =
+                _traversalChildNodes[node.traversalParentIdentifier];
+            if (childNodes != null) {
+              for (final SemanticsNode childNode in childNodes) {
+                if (!childNode.attached) {
+                  continue;
+                }
+                if (!visitedNodes.contains(childNode)) {
+                  childNode._markDirty();
+                }
+                if (!hadSameTraversalParent) {
+                  if (childNode.parent != null && !visitedNodes.contains(childNode.parent)) {
+                    childNode.parent!._markDirty();
+                  }
+                  childNode._visitDescendants((SemanticsNode descendant) {
+                    if (!descendant.isMergedIntoParent && !visitedNodes.contains(descendant)) {
+                      descendant._markDirty();
+                    }
+                    return true;
+                  });
+                }
+              }
+            }
+          }
         }
       }
     }
@@ -4934,63 +5261,13 @@ class SemanticsOwner extends ChangeNotifier {
     visitedNodes.sort((SemanticsNode a, SemanticsNode b) => a.depth - b.depth);
     final SemanticsUpdateBuilder builder = SemanticsBinding.instance.createSemanticsUpdateBuilder();
 
-    final updatedVisitedNodes = <SemanticsNode>[];
-
     for (final node in visitedNodes) {
-      final bool isTraversalParent = node._isTraversalParent;
-      final bool isTraversalChild = node._isTraversalChild;
-
-      if (kIsWeb) {
-        updatedVisitedNodes.add(node);
-      } else {
-        if (!isTraversalParent && !isTraversalChild) {
-          updatedVisitedNodes.add(node);
-          continue;
-        }
-
-        if (isTraversalChild) {
-          // If the node has a non-null `_traversalChildIdentifier`, it indicates
-          // that its hit-test parent and traversal parent are different, and
-          // its traversal parent should update its children to include this node.
-          // Therefore, its traversal parent node should be added to the
-          // `updatedVisitedNodes` list for later grafting, in order to generate
-          // a correct `childrenIntraversalOrder`. This is typically used in
-          // `OverlayPortal` widget.
-          final SemanticsNode? parentNode = _traversalParentNodes[node.traversalChildIdentifier];
-          if (parentNode != null && !updatedVisitedNodes.contains(parentNode)) {
-            updatedVisitedNodes.add(parentNode);
-          }
-        }
-
-        updatedVisitedNodes.add(node);
-      }
-
-      // If the node is a traversal parent, then add it to the
-      // _traversalParentNodes map for later grafting. Similarly, add the node
-      // to the _traversalChildNodes map if it is a traversal child.
-      if (isTraversalParent) {
-        assert(
-          !_traversalParentNodes.containsKey(node._traversalParentIdentifier) ||
-              _traversalParentNodes[node.traversalParentIdentifier!] == node,
-          'The traversalParentIdentifier must be unique. No two semantics nodes can share the same traversalParentIdentifier.',
-        );
-        _traversalParentNodes[node.traversalParentIdentifier!] = node;
-      } else if (isTraversalChild) {
-        _traversalChildNodes[node.traversalChildIdentifier!] ??= <SemanticsNode>{};
-        _traversalChildNodes[node.traversalChildIdentifier!]!.add(node);
-      }
-    }
-
-    for (final node in updatedVisitedNodes) {
-      assert(
-        node.parent?._dirty != true || node._isTraversalParent,
-      ); // could be null (no parent) or false (not dirty)
-
-      // The traversalParentNode is added to updatedVisitedNodes for later
-      // grafting; its traversalChildren should be grafted to its children in
-      // the traversal order. This grafting process is skipped on web because
-      // the traversal order will be handled in the web engine.
-      final bool needUpdateTraversalParent = !kIsWeb && node._isTraversalParent;
+      // TODO(QuncCccccc): Add an assert that each non-root node has a
+      // non-dirty parent. This currently fails in view-related tests such as
+      // test/widgets/view_test.dart's "correctly switches between view
+      // configurations" when switching view configurations during semantics
+      // updates.
+      assert(node.parent?._dirty != true); // could be null (no parent) or false (not dirty)
       // The _serialize() method marks the node as not dirty, and
       // recurses through the tree to do a deep serialization of all
       // contiguous dirty nodes. This means that when we return here,
@@ -5001,8 +5278,17 @@ class SemanticsOwner extends ChangeNotifier {
       // calls reset() on its SemanticsNode if onlyChanges isn't set,
       // which happens e.g. when the node is no longer contributing
       // semantics).
-      if ((node._dirty || needUpdateTraversalParent) && node.attached) {
-        node._addToUpdate(builder, customSemanticsActionIds);
+      if (node._dirty && node.attached) {
+        if (node._isSkippedInHitTestTree()) {
+          // Do not serialize nodes that are dropped from the tree due to a
+          // missing traversal parent, as they would be orphans in the update.
+          node._dirty = false;
+          if (node._isTraversalParent) {
+            _traversalParentNodes.remove(node.traversalParentIdentifier);
+          }
+        } else {
+          node._addToUpdate(builder, customSemanticsActionIds);
+        }
       }
     }
     _dirtyNodes.clear();
@@ -5019,21 +5305,34 @@ class SemanticsOwner extends ChangeNotifier {
     notifyListeners();
   }
 
-  SemanticsActionHandler? _getSemanticsActionHandlerForId(int id, SemanticsAction action) {
+  SemanticsActionHandler? _getSemanticsActionHandlerForId(
+    int id,
+    SemanticsAction action, [
+    Object? args,
+  ]) {
     SemanticsNode? result = _nodes[id];
-    if (result != null && result.isPartOfNodeMerging && !result._canPerformAction(action)) {
+    if (result == null) {
+      return null;
+    }
+    // For merged nodes, walk descendants whenever the merge root itself does
+    // not handle the specific (action, args) pair. Without the args check,
+    // a merge root that owns *some* custom action would short-circuit the
+    // walk and we'd dispatch to the wrong handler.
+    if (result.isPartOfNodeMerging && !result._canHandleAction(action, args)) {
+      SemanticsNode? found;
       result._visitDescendants((SemanticsNode node) {
-        if (node._canPerformAction(action)) {
-          result = node;
+        if (node._canHandleAction(action, args)) {
+          found = node;
           return false; // found node, abort walk
         }
         return true; // continue walk
       });
+      result = found;
     }
-    if (result == null || !result!._canPerformAction(action)) {
+    if (result == null || !result._canHandleAction(action, args)) {
       return null;
     }
-    return result!._actions[action];
+    return result._actions[action];
   }
 
   /// Asks the [SemanticsNode] with the given id to perform the given action.
@@ -5044,7 +5343,7 @@ class SemanticsOwner extends ChangeNotifier {
   /// If the given `action` requires arguments they need to be passed in via
   /// the `args` parameter.
   void performAction(int id, SemanticsAction action, [Object? args]) {
-    final SemanticsActionHandler? handler = _getSemanticsActionHandlerForId(id, action);
+    final SemanticsActionHandler? handler = _getSemanticsActionHandlerForId(id, action, args);
     if (handler != null) {
       handler(args);
       return;
@@ -5059,8 +5358,9 @@ class SemanticsOwner extends ChangeNotifier {
   SemanticsActionHandler? _getSemanticsActionHandlerForPosition(
     SemanticsNode node,
     Offset position,
-    SemanticsAction action,
-  ) {
+    SemanticsAction action, [
+    Object? args,
+  ]) {
     if (node.transform != null) {
       final inverse = Matrix4.identity();
       if (inverse.copyInverse(node.transform!) == 0.0) {
@@ -5072,12 +5372,12 @@ class SemanticsOwner extends ChangeNotifier {
       return null;
     }
     if (node.mergeAllDescendantsIntoThisNode) {
-      if (node._canPerformAction(action)) {
+      if (node._canHandleAction(action, args)) {
         return node._actions[action];
       }
       SemanticsNode? result;
       node._visitDescendants((SemanticsNode child) {
-        if (child._canPerformAction(action)) {
+        if (child._canHandleAction(action, args)) {
           result = child;
           return false;
         }
@@ -5091,6 +5391,7 @@ class SemanticsOwner extends ChangeNotifier {
           child,
           position,
           action,
+          args,
         );
         if (handler != null) {
           return handler;
@@ -5116,6 +5417,7 @@ class SemanticsOwner extends ChangeNotifier {
       node,
       position,
       action,
+      args,
     );
     if (handler != null) {
       handler(args);
@@ -6330,6 +6632,9 @@ class SemanticsConfiguration {
   /// is blocked in the a11y focus (different from input focus).
   AccessibilityFocusBlockType get accessibilityFocusBlockType => _accessibilityFocusBlockType;
   set accessibilityFocusBlockType(AccessibilityFocusBlockType value) {
+    if (_accessibilityFocusBlockType == value) {
+      return;
+    }
     _accessibilityFocusBlockType = value;
     _flags = _flags.copyWith(
       isAccessibilityFocusBlocked: value != AccessibilityFocusBlockType.none,
@@ -7052,7 +7357,7 @@ class OrdinalSortKey extends SemanticsSortKey {
 /// Argument [sourceLevel] is the heading level of the source node that is being
 /// merged into a target node, which has heading level [targetLevel].
 ///
-/// If the target node is not a heading, the the source heading level is used.
+/// If the target node is not a heading, the source heading level is used.
 /// Otherwise, the target heading level is used irrespective of the source
 /// heading level.
 int _mergeHeadingLevels({required int sourceLevel, required int targetLevel}) {

@@ -8,6 +8,7 @@ import 'package:file/file.dart';
 import 'package:file/memory.dart';
 import 'package:flutter_tools/src/artifacts.dart';
 import 'package:flutter_tools/src/base/async_guard.dart';
+import 'package:flutter_tools/src/base/config.dart';
 import 'package:flutter_tools/src/base/logger.dart';
 import 'package:flutter_tools/src/base/platform.dart';
 import 'package:flutter_tools/src/build_info.dart';
@@ -29,6 +30,8 @@ void main() {
   late StdoutHandler generatorWithSchemeStdoutHandler;
   late FakeProcessManager fakeProcessManager;
 
+  const expectedCachePath = 'build/98469b79d3a7ca103e61af5819c93b8c.cache.dill.track.dill';
+
   const frontendServerCommand = <String>[
     'Artifact.engineDartAotRuntime',
     'Artifact.frontendServerSnapshotForEngineDartSdk',
@@ -39,10 +42,12 @@ void main() {
     '--experimental-emit-debug-metadata',
     '--output-dill',
     '/build/',
+    '--packages',
+    '.dart_tool/package_config.json',
     '-Ddart.vm.profile=false',
     '-Ddart.vm.product=false',
     '--enable-asserts',
-    '--track-widget-creation',
+    '--track-creation-locations',
   ];
 
   setUp(() {
@@ -57,7 +62,7 @@ void main() {
     );
     generator = DefaultResidentCompiler(
       'sdkroot',
-      buildMode: BuildMode.debug,
+      buildInfo: BuildInfo.debug,
       logger: testLogger,
       processManager: fakeProcessManager,
       artifacts: Artifacts.test(),
@@ -65,23 +70,26 @@ void main() {
       fileSystem: MemoryFileSystem.test(),
       stdoutHandler: generatorStdoutHandler,
       shutdownHooks: FakeShutdownHooks(),
+      config: Config.test(),
     );
     generatorWithScheme = DefaultResidentCompiler(
       'sdkroot',
-      buildMode: BuildMode.debug,
+      buildInfo: BuildInfo.debug.copyWith(
+        fileSystemRoots: <String>['/foo/bar/fizz'],
+        fileSystemScheme: 'scheme',
+      ),
       logger: testLogger,
       processManager: fakeProcessManager,
       artifacts: Artifacts.test(),
       platform: FakePlatform(),
-      fileSystemRoots: <String>['/foo/bar/fizz'],
-      fileSystemScheme: 'scheme',
       fileSystem: MemoryFileSystem.test(),
       stdoutHandler: generatorWithSchemeStdoutHandler,
       shutdownHooks: FakeShutdownHooks(),
+      config: Config.test(),
     );
     generatorWithPlatformDillAndLibrariesSpec = DefaultResidentCompiler(
       'sdkroot',
-      buildMode: BuildMode.debug,
+      buildInfo: BuildInfo.debug,
       logger: testLogger,
       processManager: fakeProcessManager,
       artifacts: Artifacts.test(),
@@ -91,13 +99,19 @@ void main() {
       platformDill: '/foo/platform.dill',
       librariesSpec: '/bar/libraries.json',
       shutdownHooks: FakeShutdownHooks(),
+      config: Config.test(),
     );
   });
 
   testWithoutContext('incremental compile single dart compile', () async {
     fakeProcessManager.addCommand(
       FakeCommand(
-        command: const <String>[...frontendServerCommand, '--verbosity=error'],
+        command: const <String>[
+          ...frontendServerCommand,
+          '--initialize-from-dill',
+          expectedCachePath,
+          '--verbosity=error',
+        ],
         stdout: 'result abc\nline1\nline2\nabc\nabc /path/to/main.dart.dill 0',
         stdin: frontendServerStdIn,
       ),
@@ -117,6 +131,59 @@ void main() {
     expect(fakeProcessManager, hasNoRemainingExpectations);
   });
 
+  testWithoutContext('incremental compile sends correct package URI for pub workspace member package located under root lib/', () async {
+    final packageConfig = PackageConfig(<Package>[
+      Package(
+        'root',
+        Uri.parse('file:///workspace/'),
+        packageUriRoot: Uri.parse('file:///workspace/lib/'),
+      ),
+      Package(
+        'member',
+        Uri.parse('file:///workspace/lib/member/'),
+        packageUriRoot: Uri.parse('file:///workspace/lib/member/lib/'),
+      ),
+    ]);
+
+    fakeProcessManager.addCommand(
+      FakeCommand(
+        command: const <String>[
+          ...frontendServerCommand,
+          '--initialize-from-dill',
+          expectedCachePath,
+          '--verbosity=error',
+        ],
+        stdout: 'result abc\nline1\nline2\nabc\nabc /path/to/main.dart.dill 0',
+        stdin: frontendServerStdIn,
+      ),
+    );
+
+    await generator.recompile(
+      Uri.parse('file:///workspace/lib/main.dart'),
+      null,
+      outputPath: '/build/',
+      packageConfig: packageConfig,
+      fs: MemoryFileSystem(),
+      projectRootPath: '',
+    );
+    expect(frontendServerStdIn.getAndClear(), 'compile package:root/main.dart\n');
+
+    await _accept(generator, frontendServerStdIn, '');
+    await _reject(generatorStdoutHandler, generator, frontendServerStdIn, '', '');
+
+    await _recompile(
+      generatorStdoutHandler,
+      generator,
+      frontendServerStdIn,
+      'result abc\nline1\nline2\nabc\nabc /path/to/main.dart.dill 0\n',
+      mainUri: Uri.parse('file:///workspace/lib/main.dart'),
+      expectedMainUri: 'package:root/main.dart',
+      updatedUris: <Uri>[Uri.parse('file:///workspace/lib/member/lib/foo.dart')],
+      expectedUpdatedUris: <String>['package:member/foo.dart'],
+      packageConfig: packageConfig,
+    );
+  });
+
   testWithoutContext('incremental compile single dart compile with filesystem scheme', () async {
     fakeProcessManager.addCommand(
       FakeCommand(
@@ -126,6 +193,8 @@ void main() {
           '/foo/bar/fizz',
           '--filesystem-scheme',
           'scheme',
+          '--initialize-from-dill',
+          expectedCachePath,
           '--verbosity=error',
         ],
         stdout: 'result abc\nline1\nline2\nabc\nabc /path/to/main.dart.dill 0',
@@ -147,10 +216,77 @@ void main() {
     expect(fakeProcessManager, hasNoRemainingExpectations);
   });
 
+  testWithoutContext('DDC compile forwards compiler diagnostics to stderr', () async {
+    final ddcGenerator = DefaultResidentCompiler(
+      'sdkroot',
+      buildInfo: BuildInfo.debug,
+      logger: testLogger,
+      processManager: fakeProcessManager,
+      artifacts: Artifacts.test(),
+      platform: FakePlatform(),
+      fileSystem: MemoryFileSystem.test(),
+      shutdownHooks: FakeShutdownHooks(),
+      config: Config.test(),
+      targetModel: TargetModel.dartdevc,
+    );
+    const webDartRuntime = 'Artifact.engineDartAotRuntime.TargetPlatform.web_javascript';
+    const webFrontendServer =
+        'Artifact.frontendServerSnapshotForEngineDartSdk'
+        '.TargetPlatform.web_javascript';
+    fakeProcessManager.addCommand(
+      FakeCommand(
+        command: const <String>[
+          webDartRuntime,
+          webFrontendServer,
+          '--sdk-root',
+          'sdkroot/',
+          '--incremental',
+          '--target=dartdevc',
+          '--experimental-emit-debug-metadata',
+          '--output-dill',
+          '/build/',
+          '--packages',
+          '.dart_tool/package_config.json',
+          '-Ddart.vm.profile=false',
+          '-Ddart.vm.product=false',
+          '--enable-asserts',
+          '--track-creation-locations',
+          '--initialize-from-dill',
+          'build/471e67e273aac2e3e05542afef95ef7f.cache.dill.track.dill',
+          '--verbosity=error',
+        ],
+        stdout: 'result abc\nline1\nline2\nabc\nabc /path/to/main.dart.dill 2',
+        stderr: 'compiler stderr',
+        stdin: frontendServerStdIn,
+      ),
+    );
+
+    await ddcGenerator.recompile(
+      Uri.parse('/path/to/main.dart'),
+      null /* invalidatedFiles */,
+      outputPath: '/build/',
+      packageConfig: PackageConfig.empty,
+      fs: MemoryFileSystem(),
+      projectRootPath: '',
+    );
+
+    expect(testLogger.statusText, isEmpty);
+    // The stdout and stderr streams are read independently, so their relative
+    // order is not guaranteed.
+    expect(testLogger.errorText, contains('line1\nline2\n'));
+    expect(testLogger.errorText, contains('compiler stderr\n'));
+    expect(fakeProcessManager, hasNoRemainingExpectations);
+  });
+
   testWithoutContext('incremental compile single dart compile abnormally terminates', () async {
     fakeProcessManager.addCommand(
       FakeCommand(
-        command: const <String>[...frontendServerCommand, '--verbosity=error'],
+        command: const <String>[
+          ...frontendServerCommand,
+          '--initialize-from-dill',
+          expectedCachePath,
+          '--verbosity=error',
+        ],
         stdin: frontendServerStdIn,
       ),
     );
@@ -176,7 +312,12 @@ void main() {
     () async {
       fakeProcessManager.addCommand(
         FakeCommand(
-          command: const <String>[...frontendServerCommand, '--verbosity=error'],
+          command: const <String>[
+            ...frontendServerCommand,
+            '--initialize-from-dill',
+            expectedCachePath,
+            '--verbosity=error',
+          ],
           stdin: frontendServerStdIn,
           exitCode: 1,
         ),
@@ -203,7 +344,12 @@ void main() {
     final completer = Completer<void>();
     fakeProcessManager.addCommand(
       FakeCommand(
-        command: const <String>[...frontendServerCommand, '--verbosity=error'],
+        command: const <String>[
+          ...frontendServerCommand,
+          '--initialize-from-dill',
+          expectedCachePath,
+          '--verbosity=error',
+        ],
         stdout: 'result abc\nline0\nline1\nabc\nabc /path/to/main.dart.dill 0',
         stdin: frontendServerStdIn,
         completer: completer,
@@ -271,6 +417,8 @@ void main() {
           '/foo/bar/fizz',
           '--filesystem-scheme',
           'scheme',
+          '--initialize-from-dill',
+          expectedCachePath,
           '--verbosity=error',
         ],
         stdout: 'result abc\nline0\nline1\nabc\nabc /path/to/main.dart.dill 0',
@@ -356,6 +504,8 @@ void main() {
             '/foo/bar/fizz',
             '--filesystem-scheme',
             'scheme',
+            '--initialize-from-dill',
+            expectedCachePath,
             '--verbosity=error',
           ],
           stdout: 'result abc\nline0\nline1\nabc\nabc /path/to/main.dart.dill 0',
@@ -433,7 +583,12 @@ void main() {
     final completer = Completer<void>();
     fakeProcessManager.addCommand(
       FakeCommand(
-        command: const <String>[...frontendServerCommand, '--verbosity=error'],
+        command: const <String>[
+          ...frontendServerCommand,
+          '--initialize-from-dill',
+          expectedCachePath,
+          '--verbosity=error',
+        ],
         stdout: 'result abc\nline0\nline1\nabc\nabc /path/to/main.dart.dill 0',
         stdin: frontendServerStdIn,
         completer: completer,
@@ -479,7 +634,12 @@ void main() {
     final completer = Completer<void>();
     fakeProcessManager.addCommand(
       FakeCommand(
-        command: const <String>[...frontendServerCommand, '--verbosity=error'],
+        command: const <String>[
+          ...frontendServerCommand,
+          '--initialize-from-dill',
+          expectedCachePath,
+          '--verbosity=error',
+        ],
         stdout: 'result abc\nline0\nline1\nabc\nabc /path/to/main.dart.dill 0',
         stdin: frontendServerStdIn,
         completer: completer,
@@ -529,6 +689,8 @@ void main() {
           '/foo/bar/fizz',
           '--filesystem-scheme',
           'scheme',
+          '--initialize-from-dill',
+          expectedCachePath,
           '--source',
           'some/dir/plugin_registrant.dart',
           '--source',
@@ -565,6 +727,8 @@ void main() {
       FakeCommand(
         command: const <String>[
           ...frontendServerCommand,
+          '--initialize-from-dill',
+          expectedCachePath,
           '--platform',
           '/foo/platform.dill',
           '--verbosity=error',
@@ -599,6 +763,7 @@ Future<void> _recompile(
   String expectedMainUri = '/path/to/main.dart',
   List<Uri>? updatedUris,
   List<String>? expectedUpdatedUris,
+  PackageConfig? packageConfig,
 }) async {
   mainUri ??= Uri.parse('/path/to/main.dart');
   updatedUris ??= <Uri>[mainUri];
@@ -608,7 +773,7 @@ Future<void> _recompile(
     mainUri,
     updatedUris,
     outputPath: '/build/',
-    packageConfig: PackageConfig.empty,
+    packageConfig: packageConfig ?? PackageConfig.empty,
     suppressErrors: suppressErrors,
     fs: MemoryFileSystem(),
     projectRootPath: '',

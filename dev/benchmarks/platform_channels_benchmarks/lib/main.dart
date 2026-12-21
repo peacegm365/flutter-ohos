@@ -69,6 +69,7 @@ Future<double> _runBasicStandardParallel(
   final counter = _Counter();
   watch.start();
   for (var i = 0; i < parallel; ++i) {
+    // ignore: unawaited_futures
     basicStandard.send(payload).then((Object? result) {
       _runBasicStandardParallelRecurse(basicStandard, counter, count, completer, payload);
     });
@@ -130,7 +131,10 @@ Future<void> _runTest({
   required int numMessages,
 }) async {
   print('running $name');
-  resetChannel.send(true);
+  // The native handlers for 'dev.flutter.echo.reset' in AppDelegate.m and
+  // MainActivity.kt do not invoke the reply callback, so awaiting this Future
+  // would deadlock the benchmark.
+  unawaited(resetChannel.send(true));
   // Prime test.
   await test(1);
   printer.addResult(

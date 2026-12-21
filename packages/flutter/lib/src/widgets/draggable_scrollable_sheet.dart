@@ -37,13 +37,19 @@ import 'value_listenable_builder.dart';
 
 /// The signature of a method that provides a [BuildContext] and
 /// [ScrollController] for building a widget that may overflow the draggable
-/// [Axis] of the containing [DraggableScrollableSheet].
+/// [Axis] of the containing area.
 ///
-/// Users should apply the [scrollController] to a [ScrollView] subclass, such
-/// as a [SingleChildScrollView], [ListView] or [GridView], to have the whole
-/// sheet be draggable.
-typedef ScrollableWidgetBuilder =
-    Widget Function(BuildContext context, ScrollController scrollController);
+/// This builder is used when a widget is expected to have a scrollable child
+/// widget, and a vertical gesture needs to trigger scrolling and some other behavior
+/// during that same gesture.
+///
+/// For example, users  of [DraggableScrollableSheet] should apply the [scrollController]
+/// to a [ScrollView] subclass, such as a [SingleChildScrollView], [ListView] or
+/// [GridView], to have the whole sheet be draggable.
+typedef ScrollableWidgetBuilder = Widget Function(
+  BuildContext context,
+  ScrollController scrollController,
+);
 
 /// Controls a [DraggableScrollableSheet].
 ///
@@ -125,6 +131,7 @@ class DraggableScrollableController extends ChangeNotifier {
   /// When calling [animateTo] in widget tests, `await`ing the returned
   /// [Future] may cause the test to hang and timeout. Instead, use
   /// [WidgetTester.pumpAndSettle].
+  @awaitNotRequired
   Future<void> animateTo(double size, {required Duration duration, required Curve curve}) async {
     _assertAttached();
     assert(size >= 0 && size <= 1);
@@ -759,9 +766,9 @@ class _DraggableScrollableSheetState extends State<DraggableScrollableSheet> {
       // have changed when the widget was updated.
       WidgetsBinding.instance.addPostFrameCallback((Duration timeStamp) {
         for (var index = 0; index < _scrollController.positions.length; index++) {
-          final position =
-              _scrollController.positions.elementAt(index)
-                  as _DraggableScrollableSheetScrollPosition;
+          final position = _scrollController.positions.elementAt(
+            index,
+          ) as _DraggableScrollableSheetScrollPosition;
           position.goBallistic(0);
         }
       }, debugLabel: 'DraggableScrollableSheet.snap');

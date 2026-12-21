@@ -64,8 +64,10 @@ typedef _DismissCallback = void Function(BuildContext context, double scale, dou
 
 /// A function that builds the child and handles the transition between the
 /// default child and the preview when the CupertinoContextMenu is open.
-typedef CupertinoContextMenuBuilder =
-    Widget Function(BuildContext context, Animation<double> animation);
+typedef CupertinoContextMenuBuilder = Widget Function(
+  BuildContext context,
+  Animation<double> animation,
+);
 
 // Given a GlobalKey, return the Rect of the corresponding RenderBox's
 // paintBounds in global coordinates.
@@ -157,7 +159,7 @@ class CupertinoContextMenu extends StatefulWidget {
   ///   ],
   ///   builder:(BuildContext context, Animation<double> animation) {
   ///     final Animation<BorderRadius?> borderRadiusAnimation = BorderRadiusTween(
-  ///       begin: BorderRadius.circular(0.0),
+  ///       begin: BorderRadius.zero,
   ///       end: BorderRadius.circular(CupertinoContextMenu.kOpenBorderRadius),
   ///     ).animate(
   ///       CurvedAnimation(
@@ -192,7 +194,7 @@ class CupertinoContextMenu extends StatefulWidget {
   ///       child: FittedBox(
   ///         fit: BoxFit.cover,
   ///         child: ClipRSuperellipse(
-  ///           borderRadius: borderRadiusAnimation.value ?? BorderRadius.circular(0.0),
+  ///           borderRadius: borderRadiusAnimation.value ?? BorderRadius.zero,
   ///           child: SizedBox(
   ///             height: 150,
   ///             width: 150,
@@ -266,7 +268,7 @@ class CupertinoContextMenu extends StatefulWidget {
   ///   ],
   ///   builder:(BuildContext context, Animation<double> animation) {
   ///     final Animation<BorderRadius?> borderRadiusAnimation = BorderRadiusTween(
-  ///       begin: BorderRadius.circular(0.0),
+  ///       begin: BorderRadius.zero,
   ///       end: BorderRadius.circular(CupertinoContextMenu.kOpenBorderRadius),
   ///     ).animate(
   ///       CurvedAnimation(
@@ -301,7 +303,7 @@ class CupertinoContextMenu extends StatefulWidget {
   ///       child: FittedBox(
   ///         fit: BoxFit.cover,
   ///         child: ClipRSuperellipse(
-  ///           borderRadius: borderRadiusAnimation.value ?? BorderRadius.circular(0.0),
+  ///           borderRadius: borderRadiusAnimation.value ?? BorderRadius.zero,
   ///           child: SizedBox(
   ///             height: 150,
   ///             width: 150,
@@ -756,19 +758,14 @@ class _ContextMenuRoute<T> extends PopupRoute<T> {
   // Build a _ContextMenuRoute.
   _ContextMenuRoute({
     required List<Widget> actions,
-    required _ContextMenuLocation contextMenuLocation,
+    required this._contextMenuLocation,
     this.barrierLabel,
-    CupertinoContextMenuBuilder? builder,
+    this._builder,
     super.filter,
-    required Rect previousChildRect,
-    required double scaleFactor,
-    super.settings,
+    required this._previousChildRect,
+    required this._scaleFactor,
   }) : assert(actions.isNotEmpty),
-       _actions = actions,
-       _builder = builder,
-       _contextMenuLocation = contextMenuLocation,
-       _previousChildRect = previousChildRect,
-       _scaleFactor = scaleFactor;
+       _actions = actions;
 
   // Barrier color for a Cupertino modal barrier.
   static const Color _kModalBarrierColor = Color(0x6604040F);

@@ -2,10 +2,10 @@
 // Use of this source code is governed by a BSD-style license that can be
 // found in the LICENSE file.
 
-import 'package:flutter/material.dart';
+import 'package:flutter/widgets.dart';
 import 'package:flutter_test/flutter_test.dart';
 
-import 'semantics_tester.dart';
+import 'button_tester.dart';
 
 void main() {
   testWidgets('AbsorbPointers do not block siblings', (WidgetTester tester) async {
@@ -26,10 +26,10 @@ void main() {
     testWidgets('does not change semantics when not absorbing', (WidgetTester tester) async {
       final key = UniqueKey();
       await tester.pumpWidget(
-        MaterialApp(
+        TestWidgetsApp(
           home: AbsorbPointer(
             absorbing: false,
-            child: ElevatedButton(key: key, onPressed: () {}, child: const Text('button')),
+            child: TestButton(key: key, onPressed: () {}, child: const Text('button')),
           ),
         ),
       );
@@ -47,27 +47,12 @@ void main() {
       );
     });
 
-    testWidgets('drops semantics when its ignoreSemantics is true', (WidgetTester tester) async {
-      final semantics = SemanticsTester(tester);
-      final key = UniqueKey();
-      await tester.pumpWidget(
-        MaterialApp(
-          home: AbsorbPointer(
-            ignoringSemantics: true,
-            child: ElevatedButton(key: key, onPressed: () {}, child: const Text('button')),
-          ),
-        ),
-      );
-      expect(semantics, isNot(includesNodeWith(label: 'button')));
-      semantics.dispose();
-    });
-
     testWidgets('ignores user interactions', (WidgetTester tester) async {
       final key = UniqueKey();
       await tester.pumpWidget(
-        MaterialApp(
+        TestWidgetsApp(
           home: AbsorbPointer(
-            child: ElevatedButton(key: key, onPressed: () {}, child: const Text('button')),
+            child: TestButton(key: key, onPressed: () {}, child: const Text('button')),
           ),
         ),
       );

@@ -541,9 +541,8 @@ class _DesktopCategoryHeader extends StatelessWidget {
                 header: true,
                 child: SelectableText(
                   category.displayTitle(GalleryLocalizations.of(context)!)!,
-                  style: Theme.of(
-                    context,
-                  ).textTheme.headlineSmall!.apply(color: colorScheme.onSurface),
+                  style: Theme.of(context).textTheme.headlineSmall!
+                      .apply(color: colorScheme.onSurface),
                 ),
               ),
             ),
@@ -554,7 +553,7 @@ class _DesktopCategoryHeader extends StatelessWidget {
   }
 }
 
-/// Animates the category item to stagger in. The [_AnimatedCategoryItem.startDelayFraction]
+/// Animates the category item to stagger in. The `_AnimatedCategoryItem.startDelayFraction`
 /// gives a delay in the unit of a fraction of the whole animation duration,
 /// which is defined in [_AnimatedHomePageState].
 class _AnimatedCategoryItem extends StatelessWidget {
@@ -697,7 +696,7 @@ class _MobileCarouselState extends State<_MobileCarousel>
     super.didChangeDependencies();
     // The viewPortFraction is calculated as the width of the device minus the
     // padding.
-    final double width = MediaQuery.of(context).size.width;
+    final double width = MediaQuery.widthOf(context);
     const double padding = _carouselItemMobileMargin * 2;
     _controller = PageController(
       initialPage: _currentPage.value,
@@ -814,6 +813,7 @@ class _DesktopCarouselState extends State<_DesktopCarousel> {
         child: Stack(
           children: <Widget>[
             ListView.builder(
+              key: const ValueKey<String>('studyDemoList'),
               padding: EdgeInsets.symmetric(
                 horizontal: isDesktop
                     ? _horizontalDesktopPadding - _carouselItemDesktopMargin
@@ -1021,9 +1021,8 @@ class _CarouselCard extends StatelessWidget {
                 color: Colors.transparent,
                 child: InkWell(
                   onTap: () {
-                    Navigator.of(
-                      context,
-                    ).popUntil((Route<void> route) => route.settings.name == '/');
+                    Navigator.of(context)
+                        .popUntil((Route<void> route) => route.settings.name == '/');
                     Navigator.of(context).restorablePushNamed(studyRoute);
                   },
                 ),
@@ -1089,9 +1088,8 @@ class _StudyWrapperState extends State<StudyWrapper> {
                     heroTag: _BackButtonHeroTag(),
                     key: const ValueKey<String>('Back'),
                     onPressed: () {
-                      Navigator.of(
-                        context,
-                      ).popUntil((Route<void> route) => route.settings.name == '/');
+                      Navigator.of(context)
+                          .popUntil((Route<void> route) => route.settings.name == '/');
                     },
                     icon: IconTheme(
                       data: IconThemeData(color: colorScheme.onPrimary),

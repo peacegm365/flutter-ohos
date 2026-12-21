@@ -9,8 +9,8 @@ library;
 
 import 'dart:ui' as ui;
 
-import 'package:flutter/material.dart';
 import 'package:flutter/rendering.dart';
+import 'package:flutter/widgets.dart';
 import 'package:flutter_test/flutter_test.dart';
 
 import 'semantics_tester.dart';
@@ -151,22 +151,20 @@ void main() {
 
   testWidgets('offset is correctly handled in Opacity', (WidgetTester tester) async {
     await tester.pumpWidget(
-      MaterialApp(
-        home: Scaffold(
-          body: SingleChildScrollView(
-            child: RepaintBoundary(
-              child: Column(
-                crossAxisAlignment: CrossAxisAlignment.stretch,
-                children: List<Widget>.generate(10, (int index) {
-                  return Opacity(
-                    opacity: 0.5,
-                    child: Padding(
-                      padding: const EdgeInsets.all(5.0),
-                      child: Container(color: Colors.blue, height: 50),
-                    ),
-                  );
-                }),
-              ),
+      TestWidgetsApp(
+        home: SingleChildScrollView(
+          child: RepaintBoundary(
+            child: Column(
+              crossAxisAlignment: CrossAxisAlignment.stretch,
+              children: List<Widget>.generate(10, (int index) {
+                return const Opacity(
+                  opacity: 0.5,
+                  child: Padding(
+                    padding: EdgeInsets.all(5.0),
+                    child: ColoredBox(color: Color(0xFF0000FF), child: SizedBox(height: 50)),
+                  ),
+                );
+              }),
             ),
           ),
         ),
@@ -186,7 +184,7 @@ void main() {
     final offsetLayer = element.renderObject!.debugLayer! as OffsetLayer;
     final ui.Image image = await offsetLayer.toImage(const Rect.fromLTRB(0.0, 0.0, 1.0, 1.0));
     image.dispose();
-  }, skip: isBrowser); // https://github.com/flutter/flutter/issues/49857
+  });
 
   testWidgets('Child shows up in the right spot when opacity is disabled', (
     WidgetTester tester,
@@ -196,7 +194,7 @@ void main() {
     await tester.pumpWidget(
       RepaintBoundary(
         key: key,
-        child: Directionality(
+        child: const Directionality(
           textDirection: TextDirection.ltr,
           child: Stack(
             children: <Widget>[
@@ -205,7 +203,10 @@ void main() {
                 left: 140,
                 child: Opacity(
                   opacity: .5,
-                  child: Container(height: 100, width: 100, color: Colors.red),
+                  child: ColoredBox(
+                    color: Color(0xFFFF0000),
+                    child: SizedBox(height: 100, width: 100),
+                  ),
                 ),
               ),
             ],

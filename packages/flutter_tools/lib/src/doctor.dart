@@ -4,6 +4,8 @@
 
 import 'dart:async';
 
+import 'package:flutter_tools_core/flutter_tools_core.dart';
+import 'package:flutter_tools_extension/flutter_tools_extension.dart';
 import 'package:meta/meta.dart';
 import 'package:process/process.dart';
 import 'package:unified_analytics/unified_analytics.dart';
@@ -20,12 +22,13 @@ import 'base/os.dart';
 import 'base/platform.dart';
 import 'base/terminal.dart';
 import 'base/time.dart';
-import 'base/user_messages.dart';
 import 'base/utils.dart';
 import 'cache.dart';
 import 'custom_devices/custom_device_workflow.dart';
 import 'device.dart';
 import 'doctor_validator.dart';
+import 'experimental/diagnostics.dart';
+import 'experimental/extension_manager.dart';
 import 'features.dart';
 import 'globals.dart' as globals;
 import 'http_host_validator.dart';
@@ -33,7 +36,6 @@ import 'linux/linux_doctor.dart';
 import 'linux/linux_workflow.dart';
 import 'macos/macos_workflow.dart';
 import 'macos/xcode_validator.dart';
-import 'ohos/ohos_doctor.dart';
 import 'proxy_validator.dart';
 import 'tester/flutter_tester.dart';
 import 'version.dart';
@@ -44,13 +46,36 @@ import 'windows/visual_studio_validator.dart';
 import 'windows/windows_version_validator.dart';
 import 'windows/windows_workflow.dart';
 
+const _kIntelMacWarning = ValidationMessage.hint(
+  'Flutter is deprecating support for Intel-based Macs. '
+  'A future version of Flutter will require an Apple Silicon Mac to build applications.',
+);
+
 abstract class DoctorValidatorsProvider {
+  /// Create a [DoctorValidatorsProvider] with explicit options.
+  factory DoctorValidatorsProvider.create({
+    Platform? platform,
+    required FeatureFlags featureFlags,
+    ExtensionManager? extensionManager,
+  }) {
+    return _DefaultDoctorValidatorsProvider(
+      platform: platform ?? globals.platform,
+      featureFlags: featureFlags,
+      extensionManager: extensionManager,
+    );
+  }
+
   // Allow tests to construct a [_DefaultDoctorValidatorsProvider] with explicit
   // [FeatureFlags].
-  factory DoctorValidatorsProvider.test({Platform? platform, required FeatureFlags featureFlags}) {
+  factory DoctorValidatorsProvider.test({
+    Platform? platform,
+    required FeatureFlags featureFlags,
+    ExtensionManager? extensionManager,
+  }) {
     return _DefaultDoctorValidatorsProvider(
       featureFlags: featureFlags,
       platform: platform ?? FakePlatform(),
+      extensionManager: extensionManager,
     );
   }
 
@@ -67,12 +92,17 @@ abstract class DoctorValidatorsProvider {
 }
 
 class _DefaultDoctorValidatorsProvider implements DoctorValidatorsProvider {
-  _DefaultDoctorValidatorsProvider({required this.platform, required this.featureFlags});
+  _DefaultDoctorValidatorsProvider({
+    required this.platform,
+    required this.featureFlags,
+    this.extensionManager,
+  });
 
   List<DoctorValidator>? _validators;
   List<Workflow>? _workflows;
   final Platform platform;
   final FeatureFlags featureFlags;
+  final ExtensionManager? extensionManager;
 
   late final linuxWorkflow = LinuxWorkflow(platform: platform, featureFlags: featureFlags);
 
@@ -88,7 +118,7 @@ class _DefaultDoctorValidatorsProvider implements DoctorValidatorsProvider {
       return _validators!;
     }
     final proxyValidator = ProxyValidator(platform: platform);
-    _validators = <DoctorValidator>[
+    return _validators = <DoctorValidator>[
       FlutterValidator(
         fileSystem: globals.fs,
         platform: globals.platform,
@@ -96,13 +126,11 @@ class _DefaultDoctorValidatorsProvider implements DoctorValidatorsProvider {
             globals.flutterVersion.fetchTagsAndGetVersion(clock: globals.systemClock),
         devToolsVersion: () => globals.cache.devToolsVersion,
         processManager: globals.processManager,
-        userMessages: globals.userMessages,
         artifacts: globals.artifacts!,
         flutterRoot: () => Cache.flutterRoot!,
         operatingSystemUtils: globals.os,
         featureFlags: featureFlags,
       ),
-      ohosValidator!,   //OhosValidator
       if (platform.isWindows)
         WindowsVersionValidator(
           operatingSystemUtils: globals.os,
@@ -140,17 +168,19 @@ class _DefaultDoctorValidatorsProvider implements DoctorValidatorsProvider {
           processManager: globals.processManager,
           userMessages: globals.userMessages,
         ),
+      if (extensionManager case final ExtensionManager manager)
+        for (final DiagnosticsExtension extension in manager.diagnosticsExtensions)
+          ExtensionDoctorValidator(extension: extension, logger: globals.logger),
       if (windowsWorkflow!.appliesToHostPlatform) visualStudioValidator!,
       if (proxyValidator.shouldShow) proxyValidator,
       if (globals.deviceManager?.canListAnything ?? false)
-        DeviceValidator(deviceManager: globals.deviceManager, userMessages: globals.userMessages),
+        DeviceValidator(deviceManager: globals.deviceManager),
       HttpHostValidator(
         platform: globals.platform,
         featureFlags: featureFlags,
         httpClient: globals.httpClientFactory?.call() ?? HttpClient(),
       ),
     ];
-    return _validators!;
   }
 
   @override
@@ -168,10 +198,8 @@ class _DefaultDoctorValidatorsProvider implements DoctorValidatorsProvider {
 }
 
 class Doctor {
-  Doctor({required Logger logger, required SystemClock clock, Analytics? analytics})
-    : _logger = logger,
-      _clock = clock,
-      _analytics = analytics ?? globals.analytics;
+  Doctor({required this._logger, required this._clock, Analytics? analytics})
+    : _analytics = analytics ?? globals.analytics;
 
   final Logger _logger;
   final SystemClock _clock;
@@ -183,40 +211,52 @@ class Doctor {
 
   /// Return a list of [ValidatorTask] objects and starts validation on all
   /// objects in [validators].
-  List<ValidatorTask> startValidatorTasks() => <ValidatorTask>[
-    for (final DoctorValidator validator in validators)
-      ValidatorTask(
-        validator,
-        // We use an asyncGuard() here to be absolutely certain that
-        // DoctorValidators do not result in an uncaught exception. Since the
-        // Future returned by the asyncGuard() is not awaited, we pass an
-        // onError callback to it and translate errors into ValidationResults.
-        asyncGuard<ValidationResult>(
-          () {
-            final timeoutCompleter = Completer<ValidationResult>();
-            final timer = Timer(doctorDuration, () {
-              timeoutCompleter.completeError(
-                Exception(
-                  '${validator.title} exceeded maximum allowed duration of $doctorDuration',
-                ),
-              );
-            });
-            final Future<ValidationResult> validatorFuture = validator.validate();
-            return Future.any<ValidationResult>(<Future<ValidationResult>>[
-              validatorFuture,
-              // This future can only complete with an error
-              timeoutCompleter.future,
-            ]).then((ValidationResult result) async {
-              timer.cancel();
-              return result;
-            });
-          },
-          onError: (Object exception, StackTrace stackTrace) {
-            return ValidationResult.crash(exception, stackTrace);
-          },
+  Future<List<ValidatorTask>> startValidatorTasks({ExtensionManager? extensionManager}) async {
+    if (extensionManager != null) {
+      await extensionManager.ensureInitialized();
+    }
+    final List<DoctorValidator> validatorList = extensionManager != null
+        ? DoctorValidatorsProvider.create(
+            platform: globals.platform,
+            featureFlags: featureFlags,
+            extensionManager: extensionManager,
+          ).validators
+        : validators;
+    return <ValidatorTask>[
+      for (final DoctorValidator validator in validatorList)
+        ValidatorTask(
+          validator,
+          // We use an asyncGuard() here to be absolutely certain that
+          // DoctorValidators do not result in an uncaught exception. Since the
+          // Future returned by the asyncGuard() is not awaited, we pass an
+          // onError callback to it and translate errors into ValidationResults.
+          asyncGuard<ValidationResult>(
+            () {
+              final timeoutCompleter = Completer<ValidationResult>();
+              final timer = Timer(doctorDuration, () {
+                timeoutCompleter.completeError(
+                  Exception(
+                    '${validator.title} exceeded maximum allowed duration of $doctorDuration',
+                  ),
+                );
+              });
+              final Future<ValidationResult> validatorFuture = validator.validate();
+              return Future.any<ValidationResult>(<Future<ValidationResult>>[
+                validatorFuture,
+                // This future can only complete with an error
+                timeoutCompleter.future,
+              ]).then((ValidationResult result) async {
+                timer.cancel();
+                return result;
+              });
+            },
+            onError: (Object exception, StackTrace stackTrace) {
+              return ValidationResult.crash(exception, stackTrace);
+            },
+          ),
         ),
-      ),
-  ];
+    ];
+  }
 
   List<Workflow> get workflows {
     return DoctorValidatorsProvider._instance.workflows;
@@ -242,7 +282,7 @@ class Doctor {
         // We're generating a summary, so drop the stack trace.
         result = ValidationResult.crash(exception);
       }
-      lineBuffer.write('${result.coloredLeadingBox} ${validator.title}: ');
+      lineBuffer.write('${result.coloredLeadingBox(_logger.terminal)} ${validator.title}: ');
       switch (result.type) {
         case ValidationType.crash:
           lineBuffer.write('the doctor check crashed without a result.');
@@ -313,8 +353,10 @@ class Doctor {
     bool showPii = true,
     List<ValidatorTask>? startedValidatorTasks,
     bool sendEvent = true,
+    ExtensionManager? extensionManager,
   }) async {
-    final bool showColor = globals.terminal.supportsColor;
+    final Terminal terminal = _logger.terminal;
+    final bool showColor = terminal.supportsColor;
     if (androidLicenses && androidLicenseValidator != null) {
       return androidLicenseValidator.runLicenseManager();
     }
@@ -329,7 +371,8 @@ class Doctor {
     // were sent for each doctor validator and its result
     final int analyticsTimestamp = _clock.now().millisecondsSinceEpoch;
 
-    for (final ValidatorTask validatorTask in startedValidatorTasks ?? startValidatorTasks()) {
+    for (final ValidatorTask validatorTask
+        in startedValidatorTasks ?? await startValidatorTasks(extensionManager: extensionManager)) {
       final DoctorValidator validator = validatorTask.validator;
       final Status status = _logger.startSpinner(
         timeout: validator.slowWarningDuration,
@@ -405,7 +448,7 @@ class Doctor {
         return ' [$formatted]';
       }();
 
-      final String leadingBox = showColor ? result.coloredLeadingBox : result.leadingBox;
+      final String leadingBox = showColor ? result.coloredLeadingBox(terminal) : result.leadingBox;
       if (result.statusInfo != null) {
         _logger.printStatus(
           '$leadingBox ${validator.title} (${result.statusInfo})$executionDuration',
@@ -422,7 +465,9 @@ class Doctor {
         if (!message.isInformation || verbose) {
           var hangingIndent = 2;
           var indent = 4;
-          final String indicator = showColor ? message.coloredIndicator : message.indicator;
+          final String indicator = showColor
+              ? message.coloredIndicator(terminal)
+              : message.indicator;
           for (final String line
               in '$indicator ${showPii ? message.message : message.piiStrippedMessage}'.split(
                 '\n',
@@ -454,13 +499,13 @@ class Doctor {
 
     if (issues > 0) {
       _logger.printStatus(
-        '${showColor ? globals.terminal.color('!', TerminalColor.yellow) : '!'}'
+        '${showColor ? terminal.color('!', TerminalColor.yellow) : '!'}'
         ' Doctor found issues in $issues categor${issues > 1 ? "ies" : "y"}.',
         hangingIndent: 2,
       );
     } else {
       _logger.printStatus(
-        '${showColor ? globals.terminal.color('•', TerminalColor.green) : '•'}'
+        '${showColor ? terminal.color('•', TerminalColor.green) : '•'}'
         ' No issues found!',
         hangingIndent: 2,
       );
@@ -486,33 +531,21 @@ class Doctor {
 /// specific commit information.
 class FlutterValidator extends DoctorValidator {
   FlutterValidator({
-    required Platform platform,
-    required FlutterVersion Function() flutterVersion,
-    required String Function() devToolsVersion,
-    required UserMessages userMessages,
-    required FileSystem fileSystem,
-    required Artifacts artifacts,
-    required ProcessManager processManager,
-    required String Function() flutterRoot,
-    required OperatingSystemUtils operatingSystemUtils,
-    required FeatureFlags featureFlags,
-  }) : _flutterVersion = flutterVersion,
-       _devToolsVersion = devToolsVersion,
-       _platform = platform,
-       _userMessages = userMessages,
-       _fileSystem = fileSystem,
-       _artifacts = artifacts,
-       _processManager = processManager,
-       _flutterRoot = flutterRoot,
-       _operatingSystemUtils = operatingSystemUtils,
-       _featureFlags = featureFlags,
-       super('Flutter');
+    required this._platform,
+    required this._flutterVersion,
+    required this._devToolsVersion,
+    required this._fileSystem,
+    required this._artifacts,
+    required this._processManager,
+    required this._flutterRoot,
+    required this._operatingSystemUtils,
+    required this._featureFlags,
+  }) : super('Flutter');
 
   final Platform _platform;
   final FlutterVersion Function() _flutterVersion;
   final String Function() _devToolsVersion;
   final String Function() _flutterRoot;
-  final UserMessages _userMessages;
   final FileSystem _fileSystem;
   final Artifacts _artifacts;
   final ProcessManager _processManager;
@@ -521,7 +554,9 @@ class FlutterValidator extends DoctorValidator {
 
   @override
   Future<ValidationResult> validateImpl() async {
-    final messages = <ValidationMessage>[];
+    final messages = <ValidationMessage>[
+      if (_operatingSystemUtils.hostPlatform == .darwin_x64) _kIntelMacWarning,
+    ];
     String? versionChannel;
     String? frameworkVersion;
 
@@ -537,27 +572,27 @@ class FlutterValidator extends DoctorValidator {
       _validateRequiredBinaries(flutterRoot).forEach(messages.add);
       messages.add(_getFlutterUpstreamMessage(version));
       if (gitUrl != null) {
-        messages.add(ValidationMessage(_userMessages.flutterGitUrl(gitUrl)));
+        messages.add(ValidationMessage(flutterGitUrl(sanitizeGitUrl(gitUrl))));
       }
       messages.add(
         ValidationMessage(
-          _userMessages.flutterRevision(
+          flutterRevision(
             version.frameworkRevisionShort,
             version.frameworkAge,
             version.frameworkCommitDate,
           ),
         ),
       );
-      messages.add(ValidationMessage(_userMessages.engineRevision(version.engineRevisionShort)));
-      messages.add(ValidationMessage(_userMessages.dartRevision(version.dartSdkVersion)));
-      messages.add(ValidationMessage(_userMessages.devToolsVersion(_devToolsVersion())));
+      messages.add(ValidationMessage(engineRevision(version.engineRevisionShort)));
+      messages.add(ValidationMessage(dartRevision(version.dartSdkVersion)));
+      messages.add(ValidationMessage(devToolsVersion(_devToolsVersion())));
       final String? pubUrl = _platform.environment[kPubDevOverride];
       if (pubUrl != null) {
-        messages.add(ValidationMessage(_userMessages.pubMirrorURL(pubUrl)));
+        messages.add(ValidationMessage(pubMirrorURL(pubUrl)));
       }
       final String? storageBaseUrl = _platform.environment[kFlutterStorageBaseUrl];
       if (storageBaseUrl != null) {
-        messages.add(ValidationMessage(_userMessages.flutterMirrorURL(storageBaseUrl)));
+        messages.add(ValidationMessage(flutterMirrorURL(storageBaseUrl)));
       }
       // Add feature flags that are either enabled, or disabled compared to the default setting.
       final featureFlags = <String>[
@@ -587,9 +622,9 @@ class FlutterValidator extends DoctorValidator {
     final String genSnapshotPath = _artifacts.getArtifactPath(Artifact.genSnapshot);
     if (_fileSystem.file(genSnapshotPath).existsSync() && !_genSnapshotRuns(genSnapshotPath)) {
       final buffer = StringBuffer();
-      buffer.writeln(_userMessages.flutterBinariesDoNotRun);
+      buffer.writeln(flutterBinariesDoNotRun);
       if (_platform.isLinux) {
-        buffer.writeln(_userMessages.flutterBinariesLinuxRepairCommands);
+        buffer.writeln(flutterBinariesLinuxRepairCommands);
       } else if (_platform.isMacOS &&
           _operatingSystemUtils.hostPlatform == HostPlatform.darwin_arm64) {
         buffer.writeln(
@@ -600,7 +635,7 @@ class FlutterValidator extends DoctorValidator {
       messages.add(ValidationMessage.error(buffer.toString()));
     }
 
-    ValidationType valid;
+    final ValidationType valid;
     if (messages.every((ValidationMessage message) => message.isInformation)) {
       valid = ValidationType.success;
     } else {
@@ -608,13 +643,13 @@ class FlutterValidator extends DoctorValidator {
       // in that case, make it clear that it is fine to continue, but freshness check/upgrades
       // won't be supported.
       valid = ValidationType.partial;
-      messages.add(ValidationMessage(_userMessages.flutterValidatorErrorIntentional));
+      messages.add(ValidationMessage(flutterValidatorErrorIntentional));
     }
 
     return ValidationResult(
       valid,
       messages,
-      statusInfo: _userMessages.flutterStatusInfo(
+      statusInfo: flutterStatusInfo(
         versionChannel,
         frameworkVersion,
         _operatingSystemUtils.name,
@@ -623,16 +658,54 @@ class FlutterValidator extends DoctorValidator {
     );
   }
 
+  String flutterStatusInfo(String? channel, String? version, String os, String locale) =>
+      'Channel ${channel ?? 'unknown'}, ${version ?? 'unknown version'}, on $os, locale $locale';
+
+  String flutterVersion(String version, String channel, String flutterRoot) =>
+      'Flutter version $version on channel $channel at $flutterRoot';
+
+  String get flutterUnknownChannel =>
+      'Currently on an unknown channel. Run `flutter channel` to switch to an official channel.\n'
+      r"If that doesn't fix the issue, try deleting the 'bin/cache/flutter.version.json' file in your Flutter SDK directory and then reinstall Flutter by following instructions at https://flutter.dev/setup.";
+
+  String get flutterUnknownVersion =>
+      'Cannot resolve current version, possibly due to local changes.\n'
+      r"If that doesn't fix the issue, try deleting the 'bin/cache/flutter.version.json' file in your Flutter SDK directory and then reinstall Flutter by following instructions at https://flutter.dev/setup.";
+
+  String flutterRevision(String revision, String age, String date) =>
+      'Framework revision $revision ($age), $date';
+  String flutterUpstreamRepositoryUrl(String url) => 'Upstream repository $url';
+  String get flutterUpstreamRepositoryUnknown =>
+      'Unknown upstream repository.\n'
+      'Reinstall Flutter by following instructions at https://flutter.dev/setup.';
+  String flutterUpstreamRepositoryUrlEnvMismatch(String url) =>
+      'Upstream repository $url is not the same as FLUTTER_GIT_URL';
+  String flutterUpstreamRepositoryUrlNonStandard(String url) =>
+      'Upstream repository $url is not a standard remote.\n'
+      'Set environment variable "FLUTTER_GIT_URL" to $url to dismiss this error.';
+  String flutterGitUrl(String url) => 'FLUTTER_GIT_URL = $url';
+  String engineRevision(String revision) => 'Engine revision $revision';
+  String dartRevision(String revision) => 'Dart version $revision';
+  String devToolsVersion(String version) => 'DevTools version $version';
+  String pubMirrorURL(String url) => 'Pub download mirror $url';
+  String flutterMirrorURL(String url) => 'Flutter download mirror $url';
+  String get flutterBinariesDoNotRun =>
+      'Downloaded executables cannot execute on host.\n'
+      'See https://github.com/flutter/flutter/issues/6207 for more information.';
+  String get flutterBinariesLinuxRepairCommands =>
+      'On Debian/Ubuntu/Mint: sudo apt-get install lib32stdc++6\n'
+      'On Fedora: dnf install libstdc++.i686\n'
+      'On Arch: pacman -S lib32-gcc-libs';
+  String get flutterValidatorErrorIntentional =>
+      'If those were intentional, you can disregard the above warnings; however it is '
+      'recommended to use "git" directly to perform update checks and upgrades.';
+
   ValidationMessage _getFlutterVersionMessage(
     String frameworkVersion,
     String versionChannel,
     String flutterRoot,
   ) {
-    String flutterVersionMessage = _userMessages.flutterVersion(
-      frameworkVersion,
-      versionChannel,
-      flutterRoot,
-    );
+    String flutterVersionMessage = flutterVersion(frameworkVersion, versionChannel, flutterRoot);
 
     // The tool sets the channel as kUserBranch, if the current branch is on a
     // "detached HEAD" state, doesn't have an upstream, or is on a user branch,
@@ -642,10 +715,10 @@ class FlutterValidator extends DoctorValidator {
       return ValidationMessage(flutterVersionMessage);
     }
     if (versionChannel == kUserBranch) {
-      flutterVersionMessage = '$flutterVersionMessage\n${_userMessages.flutterUnknownChannel}';
+      flutterVersionMessage = '$flutterVersionMessage\n$flutterUnknownChannel';
     }
     if (frameworkVersion == '0.0.0-unknown') {
-      flutterVersionMessage = '$flutterVersionMessage\n${_userMessages.flutterUnknownVersion}';
+      flutterVersionMessage = '$flutterVersionMessage\n$flutterUnknownVersion';
     }
     return ValidationMessage.hint(flutterVersionMessage);
   }
@@ -669,7 +742,13 @@ class FlutterValidator extends DoctorValidator {
       );
     }
     final String resolvedFlutterPath = flutterBin.resolveSymbolicLinksSync();
-    if (!_filePathContainsDirPath(flutterRoot, resolvedFlutterPath)) {
+    var resolvedFlutterRoot = flutterRoot;
+    try {
+      resolvedFlutterRoot = _fileSystem.directory(flutterRoot).resolveSymbolicLinksSync();
+    } on FileSystemException {
+      // If the root does not exist or cannot be resolved, retain the un-resolved path.
+    }
+    if (!_filePathContainsDirPath(resolvedFlutterRoot, resolvedFlutterPath)) {
       final hint =
           'Warning: `$binary` on your path resolves to '
           '$resolvedFlutterPath, which is not inside your current Flutter '
@@ -699,23 +778,19 @@ class FlutterValidator extends DoctorValidator {
     if (upstreamValidationError != null) {
       final String errorMessage = upstreamValidationError.message;
       if (errorMessage.contains('could not determine the remote upstream which is being tracked')) {
-        return ValidationMessage.hint(_userMessages.flutterUpstreamRepositoryUnknown);
+        return ValidationMessage.hint(flutterUpstreamRepositoryUnknown);
       }
       // At this point, repositoryUrl must not be null
       if (errorMessage.contains('Flutter SDK is tracking a non-standard remote')) {
-        return ValidationMessage.hint(
-          _userMessages.flutterUpstreamRepositoryUrlNonStandard(repositoryUrl!),
-        );
+        return ValidationMessage.hint(flutterUpstreamRepositoryUrlNonStandard(repositoryUrl!));
       }
       if (errorMessage.contains(
         'Either remove "FLUTTER_GIT_URL" from the environment or set it to',
       )) {
-        return ValidationMessage.hint(
-          _userMessages.flutterUpstreamRepositoryUrlEnvMismatch(repositoryUrl!),
-        );
+        return ValidationMessage.hint(flutterUpstreamRepositoryUrlEnvMismatch(repositoryUrl!));
       }
     }
-    return ValidationMessage(_userMessages.flutterUpstreamRepositoryUrl(repositoryUrl!));
+    return ValidationMessage(flutterUpstreamRepositoryUrl(repositoryUrl!));
   }
 
   bool _genSnapshotRuns(String genSnapshotPath) {
@@ -730,16 +805,18 @@ class FlutterValidator extends DoctorValidator {
 
 class DeviceValidator extends DoctorValidator {
   // TODO(jmagman): Make required once g3 rolls and is updated.
-  DeviceValidator({DeviceManager? deviceManager, UserMessages? userMessages})
+  DeviceValidator({DeviceManager? deviceManager})
     : _deviceManager = deviceManager ?? globals.deviceManager!,
-      _userMessages = userMessages ?? globals.userMessages,
       super('Connected device');
 
   final DeviceManager _deviceManager;
-  final UserMessages _userMessages;
 
   @override
   String get slowWarning => 'Scanning for devices is taking a long time...';
+
+  String get devicesMissing => 'No devices available';
+
+  String devicesAvailable(int devices) => '$devices available';
 
   @override
   Future<ValidationResult> validateImpl() async {
@@ -748,9 +825,9 @@ class DeviceValidator extends DoctorValidator {
     );
     var installedMessages = <ValidationMessage>[];
     if (devices.isNotEmpty) {
-      installedMessages = (await Device.descriptions(
-        devices,
-      )).map<ValidationMessage>((String msg) => ValidationMessage(msg)).toList();
+      installedMessages = (await Device.descriptions(devices))
+          .map<ValidationMessage>((String msg) => ValidationMessage(msg))
+          .toList();
     }
 
     var diagnosticMessages = <ValidationMessage>[];
@@ -760,9 +837,7 @@ class DeviceValidator extends DoctorValidator {
           .map<ValidationMessage>((String message) => ValidationMessage.hint(message))
           .toList();
     } else if (devices.isEmpty) {
-      diagnosticMessages = <ValidationMessage>[
-        ValidationMessage.hint(_userMessages.devicesMissing),
-      ];
+      diagnosticMessages = <ValidationMessage>[ValidationMessage.hint(devicesMissing)];
     }
 
     if (devices.isEmpty) {
@@ -772,13 +847,13 @@ class DeviceValidator extends DoctorValidator {
       return ValidationResult(
         ValidationType.success,
         installedMessages,
-        statusInfo: _userMessages.devicesAvailable(devices.length),
+        statusInfo: devicesAvailable(devices.length),
       );
     } else {
       return ValidationResult(
         ValidationType.success,
         installedMessages,
-        statusInfo: _userMessages.devicesAvailable(devices.length),
+        statusInfo: devicesAvailable(devices.length),
       );
     }
   }
@@ -798,12 +873,12 @@ class DoctorText {
   late final Future<String> piiStrippedText = _runDiagnosis(false);
 
   // Start the validator tasks only once.
-  late final List<ValidatorTask> _validatorTasks = _doctor.startValidatorTasks();
+  late final Future<List<ValidatorTask>> _validatorTasks = _doctor.startValidatorTasks();
 
   Future<String> _runDiagnosis(bool showPii) async {
     try {
       await _doctor.diagnose(
-        startedValidatorTasks: _validatorTasks,
+        startedValidatorTasks: await _validatorTasks,
         showPii: showPii,
         sendEvent: _sendDoctorEvent,
         verbose: _logger.isVerbose,

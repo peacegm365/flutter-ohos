@@ -51,16 +51,20 @@ const double _kDisableSearchBarOpacity = 0.38;
 ///
 /// The `controller` callback provided to [SearchAnchor.builder] can be used
 /// to open the search view and control the editable field on the view.
-typedef SearchAnchorChildBuilder =
-    Widget Function(BuildContext context, SearchController controller);
+typedef SearchAnchorChildBuilder = Widget Function(
+  BuildContext context,
+  SearchController controller,
+);
 
 /// Signature for a function that creates a [Widget] to build the suggestion list
 /// based on the input in the search bar.
 ///
 /// The `controller` callback provided to [SearchAnchor.suggestionsBuilder] can be used
 /// to close the search view and control the editable field on the view.
-typedef SuggestionsBuilder =
-    FutureOr<Iterable<Widget>> Function(BuildContext context, SearchController controller);
+typedef SuggestionsBuilder = FutureOr<Iterable<Widget>> Function(
+  BuildContext context,
+  SearchController controller,
+);
 
 /// Signature for a function that creates a [Widget] to layout the suggestion list.
 ///
@@ -391,6 +395,9 @@ class SearchAnchor extends StatefulWidget {
   final SearchAnchorChildBuilder builder;
 
   /// Called to get the suggestion list for the search view.
+  ///
+  /// This builder is called once when the search view is first displayed,
+  /// and subsequently every time the search text changes.
   ///
   /// By default, the list returned by this builder is laid out in a [ListView].
   /// To get a different layout, use [viewBuilder] to override.

@@ -4,8 +4,8 @@
 
 // NOTE: these tests are originally from package:devtools_app_shared.
 
-import 'package:flutter/material.dart';
 import 'package:flutter_test/flutter_test.dart';
+import 'package:material_ui/material_ui.dart';
 import 'package:widget_preview_scaffold/src/theme/ide_theme.dart';
 import 'package:widget_preview_scaffold/src/theme/theme.dart';
 
@@ -17,7 +17,7 @@ void main() {
       theme = themeFor(
         isDarkTheme: true,
         ideTheme: IdeTheme(),
-        theme: ThemeData(useMaterial3: true, colorScheme: darkColorScheme),
+        theme: ThemeData(colorScheme: darkColorScheme),
       );
       expect(theme.brightness, equals(Brightness.dark));
       expect(theme.scaffoldBackgroundColor, equals(darkColorScheme.surface));
@@ -25,7 +25,7 @@ void main() {
       theme = themeFor(
         isDarkTheme: false,
         ideTheme: IdeTheme(),
-        theme: ThemeData(useMaterial3: true, colorScheme: lightColorScheme),
+        theme: ThemeData(colorScheme: lightColorScheme),
       );
       expect(theme.brightness, equals(Brightness.light));
       expect(theme.scaffoldBackgroundColor, equals(lightColorScheme.surface));
@@ -35,7 +35,7 @@ void main() {
       theme = themeFor(
         isDarkTheme: false, // Will be overridden by white BG
         ideTheme: IdeTheme(backgroundColor: Colors.white70),
-        theme: ThemeData(useMaterial3: true, colorScheme: lightColorScheme),
+        theme: ThemeData(colorScheme: lightColorScheme),
       );
       expect(theme.brightness, equals(Brightness.light));
       expect(theme.scaffoldBackgroundColor, equals(Colors.white70));
@@ -43,7 +43,7 @@ void main() {
       theme = themeFor(
         isDarkTheme: true, // Will be overridden by black BG
         ideTheme: IdeTheme(backgroundColor: Colors.black),
-        theme: ThemeData(useMaterial3: true, colorScheme: darkColorScheme),
+        theme: ThemeData(colorScheme: darkColorScheme),
       );
       expect(theme.brightness, equals(Brightness.dark));
       expect(theme.scaffoldBackgroundColor, equals(Colors.black));
@@ -53,7 +53,7 @@ void main() {
       theme = themeFor(
         isDarkTheme: false, // Will not be overridden - not dark enough
         ideTheme: IdeTheme(backgroundColor: Colors.orange),
-        theme: ThemeData(useMaterial3: true, colorScheme: lightColorScheme),
+        theme: ThemeData(colorScheme: lightColorScheme),
       );
       expect(theme.brightness, equals(Brightness.light));
       expect(theme.scaffoldBackgroundColor, equals(lightColorScheme.surface));
@@ -61,7 +61,7 @@ void main() {
       theme = themeFor(
         isDarkTheme: true, // Will not be overridden - not light enough
         ideTheme: IdeTheme(backgroundColor: Colors.orange),
-        theme: ThemeData(useMaterial3: true, colorScheme: darkColorScheme),
+        theme: ThemeData(colorScheme: darkColorScheme),
       );
       expect(theme.brightness, equals(Brightness.dark));
       expect(theme.scaffoldBackgroundColor, equals(darkColorScheme.surface));

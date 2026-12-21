@@ -65,6 +65,14 @@ class OhosDevice extends Device {
   final String? deviceCodeName;
 
   @override
+  Future<CpuArch> get cpuArch async => switch (await targetPlatform) {
+    TargetPlatform.ohos_arm => CpuArch.armv7,
+    TargetPlatform.ohos_arm64 || TargetPlatform.ohos => CpuArch.arm64,
+    TargetPlatform.ohos_x64 => CpuArch.x64,
+    _ => throw UnsupportedError('Unsupported OHOS target architecture.'),
+  };
+
+  @override
   void clearLogs() {
     // clear hilog history
     _processUtils
@@ -264,6 +272,7 @@ class OhosDevice extends Device {
       case TargetPlatform.fuchsia_x64:
       case TargetPlatform.ios:
       case TargetPlatform.linux_arm64:
+      case TargetPlatform.linux_riscv64:
       case TargetPlatform.linux_x64:
       case TargetPlatform.tester:
       case TargetPlatform.web_javascript:

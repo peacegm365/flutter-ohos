@@ -32,13 +32,12 @@ final Logger _log = Logger('FuchsiaRemoteConnection');
 /// Takes a remote `address`, the target device's port, and an optional
 /// `interface` and `configFile`. The config file is used primarily for the
 /// default SSH port forwarding configuration.
-typedef PortForwardingFunction =
-    Future<PortForwarder> Function(
-      String address,
-      int remotePort, [
-      String? interface,
-      String? configFile,
-    ]);
+typedef PortForwardingFunction = Future<PortForwarder> Function(
+  String address,
+  int remotePort, [
+  String? interface,
+  String? configFile,
+]);
 
 /// The function for forwarding the local machine's ports to a remote Fuchsia
 /// device.
@@ -146,7 +145,7 @@ class FuchsiaRemoteConnection {
           await connection._pollVms();
           await Future<void>.delayed(_kVmPollInterval);
         }
-        connection._dartVmEventController.close();
+        await connection._dartVmEventController.close();
       }
 
       connection._dartVmEventController.onListen = listen;
@@ -699,7 +698,11 @@ class _SshPortForwarder implements PortForwarder {
         '\nstderr: ${result.stderr}',
       );
     }
-    _localSocket.close();
+    try {
+      await _localSocket.close();
+    } catch (e) {
+      _log.warning('Failed to close local socket: $e');
+    }
   }
 
   /// Attempts to find an available port.

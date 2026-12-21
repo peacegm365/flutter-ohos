@@ -679,6 +679,8 @@ class CupertinoPopupSurface extends StatelessWidget {
   /// Defaults to true.
   static bool debugIsVibrancePainted = true;
 
+  // TODO(davidhicks980): Set `bounded` to true on ImageFilterConfig.blur after
+  // https://github.com/flutter/flutter/issues/182066 is resolved.
   ImageFilterConfig? _buildFilter(Brightness? brightness) {
     var isVibrancePainted = true;
     assert(() {
@@ -689,7 +691,7 @@ class CupertinoPopupSurface extends StatelessWidget {
       if (blurSigma == 0) {
         return null;
       }
-      return ImageFilterConfig.blur(sigmaX: blurSigma, sigmaY: blurSigma, bounded: true);
+      return ImageFilterConfig.blur(sigmaX: blurSigma, sigmaY: blurSigma);
     }
 
     final colorFilter = ImageFilterConfig(switch (brightness) {
@@ -703,7 +705,7 @@ class CupertinoPopupSurface extends StatelessWidget {
 
     return ImageFilterConfig.compose(
       inner: colorFilter,
-      outer: ImageFilterConfig.blur(sigmaX: blurSigma, sigmaY: blurSigma, bounded: true),
+      outer: ImageFilterConfig.blur(sigmaX: blurSigma, sigmaY: blurSigma),
     );
   }
 
@@ -2404,8 +2406,7 @@ class _CupertinoDialogActionState extends State<CupertinoDialogAction> implement
 // and divider widgets in an alternating sequence. Therefore, the list must have
 // an odd length.
 class _AlertDialogActionsLayout extends MultiChildRenderObjectWidget {
-  const _AlertDialogActionsLayout({required double dividerThickness, required super.children})
-    : _dividerThickness = dividerThickness;
+  const _AlertDialogActionsLayout({required this._dividerThickness, required super.children});
 
   final double _dividerThickness;
 
@@ -2428,10 +2429,9 @@ class _AlertDialogActionsLayout extends MultiChildRenderObjectWidget {
 class _RenderAlertDialogActionsLayout extends RenderFlex {
   _RenderAlertDialogActionsLayout({
     List<RenderBox>? children,
-    required double dividerThickness,
+    required this._dividerThickness,
     super.textDirection,
-  }) : _dividerThickness = dividerThickness,
-       super(
+  }) : super(
          direction: Axis.vertical,
          mainAxisSize: MainAxisSize.min,
          crossAxisAlignment: CrossAxisAlignment.stretch,
@@ -2643,9 +2643,8 @@ class _PriorityColumn extends MultiChildRenderObjectWidget {
 }
 
 class _RenderPriorityColumn extends RenderFlex {
-  _RenderPriorityColumn({List<RenderBox>? children, required double bottomMinHeight})
-    : _bottomMinHeight = bottomMinHeight,
-      super(
+  _RenderPriorityColumn({List<RenderBox>? children, required this._bottomMinHeight})
+    : super(
         direction: Axis.vertical,
         mainAxisSize: MainAxisSize.min,
         crossAxisAlignment: CrossAxisAlignment.stretch,

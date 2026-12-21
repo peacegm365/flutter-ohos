@@ -12,12 +12,11 @@ import 'base/logger.dart';
 import 'base/process.dart';
 import 'base/user_messages.dart';
 import 'build_info.dart';
-import 'globals.dart' as globals;
 import 'ios/application_package.dart';
-import 'linux/application_package.dart';
-import 'macos/application_package.dart';
 import 'ohos/application_package.dart';
 import 'ohos/ohos_sdk.dart';
+import 'linux/application_package.dart';
+import 'macos/application_package.dart';
 import 'project.dart';
 import 'tester/flutter_tester.dart';
 import 'web/web_device.dart';
@@ -27,27 +26,24 @@ import 'windows/application_package.dart';
 class FlutterApplicationPackageFactory extends ApplicationPackageFactory {
   FlutterApplicationPackageFactory({
     required AndroidSdk? androidSdk,
-    required HarmonySdk? ohosSdk,
     required ProcessManager processManager,
     required Logger logger,
-    required UserMessages userMessages,
-    required FileSystem fileSystem,
-  })  : _androidSdk = androidSdk,
-        _ohosSdk = ohosSdk,
-        _processManager = processManager,
-        _logger = logger,
-        _userMessages = userMessages,
-        _fileSystem = fileSystem,
-        _processUtils =
-            ProcessUtils(logger: logger, processManager: processManager);
+    required this._userMessages,
+    required this._fileSystem,
+    HarmonySdk? ohosSdk,
+  }) : _processManager = processManager,
+       _androidSdk = androidSdk,
+       _ohosSdk = ohosSdk,
+       _logger = logger,
+       _processUtils = ProcessUtils(logger: logger, processManager: processManager);
 
   final AndroidSdk? _androidSdk;
-  final HarmonySdk? _ohosSdk;
   final ProcessManager _processManager;
   final Logger _logger;
   final ProcessUtils _processUtils;
   final UserMessages _userMessages;
   final FileSystem _fileSystem;
+  final HarmonySdk? _ohosSdk;
 
   @override
   Future<ApplicationPackage?> getPackageForPlatform(
@@ -55,11 +51,32 @@ class FlutterApplicationPackageFactory extends ApplicationPackageFactory {
     BuildInfo? buildInfo,
     File? applicationBinary,
   }) async {
-    switch (platform) {
-      case TargetPlatform.android:
-      case TargetPlatform.android_arm:
-      case TargetPlatform.android_arm64:
-      case TargetPlatform.android_x64:
+    switch (platform.os) {
+      case .ohos:
+        if (applicationBinary == null) {
+          return OhosHap.fromOhosProject(
+            FlutterProject.current().ohos,
+            ohosSdk: _ohosSdk,
+            processManager: _processManager,
+            processUtils: _processUtils,
+            logger: _logger,
+            userMessages: _userMessages,
+            fileSystem: _fileSystem,
+            buildInfo: buildInfo,
+          );
+        }
+        if (_ohosSdk == null) {
+          return null;
+        }
+        return OhosHap.fromHap(
+          applicationBinary,
+          ohosSdk: _ohosSdk!,
+          processManager: _processManager,
+          processUtils: _processUtils,
+          logger: _logger,
+          userMessages: _userMessages,
+        );
+      case .android:
         if (applicationBinary == null) {
           return AndroidApk.fromAndroidProject(
             FlutterProject.current().android,
@@ -80,58 +97,30 @@ class FlutterApplicationPackageFactory extends ApplicationPackageFactory {
           userMessages: _userMessages,
           processUtils: _processUtils,
         );
-      case TargetPlatform.ios:
+      case .ios:
         return applicationBinary == null
             ? await IOSApp.fromIosProject(FlutterProject.current().ios, buildInfo)
             : IOSApp.fromPrebuiltApp(applicationBinary);
-      case TargetPlatform.tester:
-        return FlutterTesterApp.fromCurrentDirectory(globals.fs);
-      case TargetPlatform.darwin:
+      case .tester:
+        return FlutterTesterApp.fromCurrentDirectory(_fileSystem);
+      case .macos:
         return applicationBinary == null
             ? MacOSApp.fromMacOSProject(FlutterProject.current().macos)
             : MacOSApp.fromPrebuiltApp(applicationBinary);
-      case TargetPlatform.web_javascript:
+      case .web:
         if (!FlutterProject.current().web.existsSync()) {
           return null;
         }
         return WebApplicationPackage(FlutterProject.current());
-      case TargetPlatform.linux_x64:
-      case TargetPlatform.linux_arm64:
+      case .linux:
         return applicationBinary == null
             ? LinuxApp.fromLinuxProject(FlutterProject.current().linux)
             : LinuxApp.fromPrebuiltApp(applicationBinary);
-      case TargetPlatform.windows_x64:
-      case TargetPlatform.windows_arm64:
+      case .windows:
         return applicationBinary == null
             ? WindowsApp.fromWindowsProject(FlutterProject.current().windows)
             : WindowsApp.fromPrebuiltApp(applicationBinary);
-      case TargetPlatform.ohos:
-      case TargetPlatform.ohos_arm64:
-      case TargetPlatform.ohos_arm:
-      case TargetPlatform.ohos_x64:
-        if (applicationBinary == null) {
-          return OhosHap.fromOhosProject(
-            FlutterProject.current().ohos,
-            processManager: _processManager,
-            processUtils: _processUtils,
-            logger: _logger,
-            ohosSdk: _ohosSdk,
-            userMessages: _userMessages,
-            fileSystem: _fileSystem,
-            buildInfo: buildInfo,
-          );
-        }
-        return OhosHap.fromHap(
-          applicationBinary,
-          ohosSdk: _ohosSdk!,
-          processManager: _processManager,
-          logger: _logger,
-          userMessages: _userMessages,
-          processUtils: _processUtils,
-        );
-      case TargetPlatform.fuchsia_arm64:
-      case TargetPlatform.fuchsia_x64:
-      case TargetPlatform.unsupported:
+      case .fuchsia || .unsupported:
         TargetPlatform.throwUnsupportedTarget();
     }
   }

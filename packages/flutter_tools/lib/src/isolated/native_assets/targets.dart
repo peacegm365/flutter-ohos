@@ -4,24 +4,20 @@
 
 import 'package:code_assets/code_assets.dart';
 import 'package:data_assets/data_assets.dart';
-import 'package:file/file.dart' show FileSystem;
+import 'package:file/file.dart' show Directory, FileSystem;
 import 'package:hooks/hooks.dart';
 
 import '../../base/common.dart' show throwToolExit;
 import '../../build_info.dart'
     show
-        AndroidArch,
-        DarwinArch,
+        BuildMode,
+        CpuArch,
         EnvironmentType,
-        OhosArch,
         TargetPlatform,
-        getAndroidArchForName,
-        getDarwinArchsFromEnv,
-        getIOSArchForName,
-        getOhosArchForName,
+        getCpuArchForName,
+        getCpuArchsFromEnv,
         kAndroidArchs,
         kIosArchs,
-        kOhosArchs,
         kSdkRoot;
 import '../../build_system/exceptions.dart' show MissingDefineException;
 import '../../macos/xcode.dart' as xcode show environmentTypeFromSdkroot;
@@ -32,7 +28,6 @@ import 'linux/native_assets.dart';
 import 'macos/native_assets.dart' show getNativeMacOSArchitecture, targetMacOSVersion;
 import 'macos/native_assets_host.dart';
 import 'native_assets.dart';
-import 'ohos/native_assets.dart' show cCompilerConfigOhos, getNativeOhosArchitecture;
 import 'windows/native_assets.dart';
 
 /// This is a translation layer between Flutter, which knows only
@@ -60,19 +55,27 @@ sealed class AssetBuildTarget {
   ///
   /// It needs access to other parameters such as the [fileSystem] or
   /// [environmentDefines] to retrieve options for some of the targets.
+  ///
+  /// When building for Linux, [buildDirectory] should point to the build
+  /// directory of the app (e.g. `build/`). It is used to infer configured
+  /// compilers by reading `CMakeCache.txt`.
   static List<AssetBuildTarget> targetsFor({
     required TargetPlatform targetPlatform,
+    required BuildMode buildMode,
     required Map<String, String> environmentDefines,
     required FileSystem fileSystem,
     required List<SupportedAssetTypes> supportedAssetTypes,
+    required Directory? buildDirectory,
   }) {
     switch (targetPlatform) {
       case TargetPlatform.windows_x64:
         return _windowsTarget(supportedAssetTypes, Architecture.x64);
       case TargetPlatform.linux_x64:
-        return _linuxTarget(supportedAssetTypes, Architecture.x64);
+        return _linuxTarget(supportedAssetTypes, Architecture.x64, buildMode, buildDirectory);
       case TargetPlatform.linux_arm64:
-        return _linuxTarget(supportedAssetTypes, Architecture.arm64);
+        return _linuxTarget(supportedAssetTypes, Architecture.arm64, buildMode, buildDirectory);
+      case TargetPlatform.linux_riscv64:
+        return _linuxTarget(supportedAssetTypes, Architecture.riscv64, buildMode, buildDirectory);
       case TargetPlatform.windows_arm64:
         return _windowsTarget(supportedAssetTypes, Architecture.arm64);
       case TargetPlatform.darwin:
@@ -82,13 +85,13 @@ sealed class AssetBuildTarget {
       case TargetPlatform.android_arm64:
       case TargetPlatform.android_x64:
         return _androidTargets(targetPlatform, environmentDefines, supportedAssetTypes);
-      case TargetPlatform.ios:
-        return _iosTargets(environmentDefines, fileSystem, supportedAssetTypes);
       case TargetPlatform.ohos:
       case TargetPlatform.ohos_arm:
       case TargetPlatform.ohos_arm64:
       case TargetPlatform.ohos_x64:
-        return _ohosTargets(targetPlatform, environmentDefines, supportedAssetTypes);
+        return <AssetBuildTarget>[];
+      case TargetPlatform.ios:
+        return _iosTargets(environmentDefines, fileSystem, supportedAssetTypes);
       case TargetPlatform.web_javascript:
         return _webTarget(supportedAssetTypes);
       case TargetPlatform.tester:
@@ -103,9 +106,23 @@ sealed class AssetBuildTarget {
   static List<AssetBuildTarget> _linuxTarget(
     List<SupportedAssetTypes> supportedAssetTypes,
     Architecture architecture,
+    BuildMode buildMode,
+    Directory? buildDirectory,
   ) {
+    Directory? cmakeBuildDirectory;
+    if (buildDirectory != null) {
+      cmakeBuildDirectory = buildDirectory
+          .childDirectory('linux')
+          .childDirectory(architecture.name)
+          .childDirectory(buildMode.cliName);
+    }
+
     return <AssetBuildTarget>[
-      LinuxAssetTarget(architecture: architecture, supportedAssetTypes: supportedAssetTypes),
+      LinuxAssetTarget(
+        architecture: architecture,
+        supportedAssetTypes: supportedAssetTypes,
+        cmakeBuildDirectory: cmakeBuildDirectory,
+      ),
     ];
   }
 
@@ -122,7 +139,7 @@ sealed class AssetBuildTarget {
     Map<String, String> environmentDefines,
     List<SupportedAssetTypes> supportedAssetTypes,
   ) {
-    return getDarwinArchsFromEnv(environmentDefines)
+    return getCpuArchsFromEnv(environmentDefines)
         .map(getNativeMacOSArchitecture)
         .map(
           (Architecture architecture) => MacOSAssetTarget(
@@ -150,29 +167,15 @@ sealed class AssetBuildTarget {
         .toList();
   }
 
-  static List<OhosAssetTarget> _ohosTargets(
-    TargetPlatform targetPlatform,
-    Map<String, String> environmentDefines,
-    List<SupportedAssetTypes> supportedAssetTypes,
-  ) {
-    return _ohosArchs(targetPlatform, environmentDefines[kOhosArchs])
-        .map<Architecture>(getNativeOhosArchitecture)
-        .map<OhosAssetTarget>(
-          (Architecture architecture) =>
-              OhosAssetTarget(architecture: architecture, supportedAssetTypes: supportedAssetTypes),
-        )
-        .toList();
-  }
-
   static List<IOSAssetTarget> _iosTargets(
     Map<String, String> environmentDefines,
     FileSystem fileSystem,
     List<SupportedAssetTypes> supportedAssetTypes,
   ) {
-    final List<DarwinArch> iosArchitectures =
-        _emptyToNull(environmentDefines[kIosArchs])?.split(' ').map(getIOSArchForName).toList() ??
-        <DarwinArch>[DarwinArch.arm64];
-    return iosArchitectures
+    final List<CpuArch> cpuArchs =
+        _emptyToNull(environmentDefines[kIosArchs])?.split(' ').map(getCpuArchForName).toList() ??
+        <CpuArch>[CpuArch.arm64];
+    return cpuArchs
         .map(getNativeIOSArchitecture)
         .map(
           (Architecture architecture) => IOSAssetTarget(
@@ -259,17 +262,29 @@ class WindowsAssetTarget extends CodeAssetTarget {
 
   @override
   Future<void> setCCompilerConfig({bool mustMatchAppBuild = true}) async =>
-      // TODO(simolus3): Respect the mustMatchAppBuild option in cCompilerConfigWindows.
-      cCompilerConfigSync = await cCompilerConfigWindows();
+      cCompilerConfigSync = await cCompilerConfigWindows(throwIfNotFound: mustMatchAppBuild);
 }
 
 final class LinuxAssetTarget extends CodeAssetTarget {
-  LinuxAssetTarget({required super.supportedAssetTypes, required super.architecture})
-    : super(os: OS.linux);
+  LinuxAssetTarget({
+    required super.supportedAssetTypes,
+    required super.architecture,
+    required this.cmakeBuildDirectory,
+  }) : super(os: OS.linux);
+
+  /// Null if this target is used for widget tests where we run code assets
+  /// without an app to build.
+  final Directory? cmakeBuildDirectory;
 
   @override
-  Future<void> setCCompilerConfig({bool mustMatchAppBuild = true}) async =>
-      cCompilerConfigSync = await cCompilerConfigLinux(throwIfNotFound: mustMatchAppBuild);
+  Future<void> setCCompilerConfig({bool mustMatchAppBuild = true}) async {
+    final bool isNativeAppBuild = cmakeBuildDirectory != null && cmakeBuildDirectory!.existsSync();
+
+    cCompilerConfigSync = await cCompilerConfigLinux(
+      cmakeDirectory: isNativeAppBuild ? cmakeBuildDirectory : null,
+      throwIfNotFound: mustMatchAppBuild,
+    );
+  }
 
   @override
   List<ProtocolExtension> get extensions => <ProtocolExtension>[
@@ -298,8 +313,8 @@ final class IOSAssetTarget extends CodeAssetTarget {
     if (sdkRoot == null) {
       throw MissingDefineException(kSdkRoot, 'native_assets');
     }
-    final EnvironmentType? environmentType = xcode.environmentTypeFromSdkroot(sdkRoot, fileSystem);
-    return IOSCodeConfig(targetVersion: targetIOSVersion, targetSdk: getIOSSdk(environmentType!));
+    final EnvironmentType environmentType = xcode.environmentTypeFromSdkroot(sdkRoot, fileSystem);
+    return IOSCodeConfig(targetVersion: targetIOSVersion, targetSdk: getIOSSdk(environmentType));
   }
 
   @override
@@ -372,35 +387,6 @@ final class AndroidAssetTarget extends CodeAssetTarget {
   ];
 }
 
-final class OhosAssetTarget extends CodeAssetTarget {
-  OhosAssetTarget({required super.architecture, required super.supportedAssetTypes})
-    : super(os: OS.ohos);
-
-  @override
-  Future<void> setCCompilerConfig({bool mustMatchAppBuild = true}) async =>
-      cCompilerConfigSync = await cCompilerConfigOhos();
-
-  @override
-  List<ProtocolExtension> get extensions => <ProtocolExtension>[
-    if (supportedAssetTypes.contains(SupportedAssetTypes.codeAssets))
-      CodeAssetExtension(
-        targetArchitecture: architecture,
-        linkModePreference: LinkModePreference.dynamic,
-        cCompiler: cCompilerConfigSync,
-        // Third-party hooks resolve their own package:code_assets from the
-        // application. The hosted package does not know OHOS yet, so use a
-        // known OS without extra protocol configuration in the hook input while
-        // keeping this target as OS.ohos for Flutter's asset filtering and
-        // bundling. Hooks that support Linux code assets may run their Linux
-        // path for OHOS until this compatibility shim is removed.
-        // TODO(ohos): Revert to OS.ohos once hosted package:code_assets
-        // recognizes OHOS.
-        targetOS: OS.linux,
-      ),
-    ...dataAssetExtensions,
-  ];
-}
-
 final class FlutterTesterAssetTarget extends CodeAssetTarget {
   FlutterTesterAssetTarget({required super.supportedAssetTypes})
     : super(architecture: Architecture.current, os: OS.current) {
@@ -408,6 +394,7 @@ final class FlutterTesterAssetTarget extends CodeAssetTarget {
       OS.linux => LinuxAssetTarget(
         supportedAssetTypes: supportedAssetTypes,
         architecture: architecture,
+        cmakeBuildDirectory: null,
       ),
       OS.windows => WindowsAssetTarget(
         supportedAssetTypes: supportedAssetTypes,
@@ -436,67 +423,36 @@ final class FlutterTesterAssetTarget extends CodeAssetTarget {
       subtarget.setCCompilerConfig(mustMatchAppBuild: false);
 }
 
-List<AndroidArch> _androidArchs(TargetPlatform targetPlatform, String? androidArchsEnvironment) {
+List<CpuArch> _androidArchs(TargetPlatform targetPlatform, String? androidArchsEnvironment) {
   switch (targetPlatform) {
     case TargetPlatform.android_arm:
-      return <AndroidArch>[AndroidArch.armeabi_v7a];
+      return <CpuArch>[CpuArch.armv7];
     case TargetPlatform.android_arm64:
-      return <AndroidArch>[AndroidArch.arm64_v8a];
+      return <CpuArch>[CpuArch.arm64];
     case TargetPlatform.android_x64:
-      return <AndroidArch>[AndroidArch.x86_64];
+      return <CpuArch>[CpuArch.x64];
     case TargetPlatform.android:
       if (androidArchsEnvironment == null) {
         throw MissingDefineException(kAndroidArchs, 'native_assets');
       }
-      return androidArchsEnvironment.split(' ').map(getAndroidArchForName).toList();
+      return androidArchsEnvironment.split(' ').map(getCpuArchForName).toList();
+    case TargetPlatform.ohos:
+    case TargetPlatform.ohos_arm:
+    case TargetPlatform.ohos_arm64:
+    case TargetPlatform.ohos_x64:
     case TargetPlatform.darwin:
     case TargetPlatform.fuchsia_arm64:
     case TargetPlatform.fuchsia_x64:
     case TargetPlatform.ios:
     case TargetPlatform.linux_arm64:
+    case TargetPlatform.linux_riscv64:
     case TargetPlatform.linux_x64:
     case TargetPlatform.tester:
     case TargetPlatform.web_javascript:
     case TargetPlatform.windows_x64:
     case TargetPlatform.windows_arm64:
-    case TargetPlatform.ohos:
-    case TargetPlatform.ohos_arm:
-    case TargetPlatform.ohos_arm64:
-    case TargetPlatform.ohos_x64:
     case TargetPlatform.unsupported:
       throwToolExit('Unsupported Android target platform: $targetPlatform.');
-  }
-}
-
-List<OhosArch> _ohosArchs(TargetPlatform targetPlatform, String? ohosArchsEnvironment) {
-  switch (targetPlatform) {
-    case TargetPlatform.ohos_arm:
-      return <OhosArch>[OhosArch.armeabi_v7a];
-    case TargetPlatform.ohos_arm64:
-      return <OhosArch>[OhosArch.arm64_v8a];
-    case TargetPlatform.ohos_x64:
-      return <OhosArch>[OhosArch.x86_64];
-    case TargetPlatform.ohos:
-      if (ohosArchsEnvironment == null || ohosArchsEnvironment.isEmpty) {
-        return <OhosArch>[OhosArch.arm64_v8a];
-      }
-      return ohosArchsEnvironment.split(' ').map(getOhosArchForName).toList();
-    case TargetPlatform.android:
-    case TargetPlatform.android_arm:
-    case TargetPlatform.android_arm64:
-    case TargetPlatform.android_x64:
-    case TargetPlatform.darwin:
-    case TargetPlatform.fuchsia_arm64:
-    case TargetPlatform.fuchsia_x64:
-    case TargetPlatform.ios:
-    case TargetPlatform.linux_arm64:
-    case TargetPlatform.linux_x64:
-    case TargetPlatform.tester:
-    case TargetPlatform.web_javascript:
-    case TargetPlatform.windows_x64:
-    case TargetPlatform.windows_arm64:
-    case TargetPlatform.unsupported:
-      throwToolExit('Unsupported OHOS target platform: $targetPlatform.');
   }
 }
 

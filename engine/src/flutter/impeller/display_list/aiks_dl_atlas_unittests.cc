@@ -33,11 +33,13 @@ RSTransform MakeTranslation(Scalar tx, Scalar ty) {
 
 std::tuple<std::vector<DlRect>,       //
            std::vector<RSTransform>,  //
-           sk_sp<DlImageImpeller>> CreateTestData(const AiksTest* test) {
+           sk_sp<DlImageImpeller>>
+CreateTestData(const AiksTest* test) {
   // Draws the image as four squares stiched together.
   auto atlas =
       DlImageImpeller::Make(test->CreateTextureForFixture("bay_bridge.jpg"));
-  auto size = atlas->impeller_texture()->GetSize();
+  ContentContext content_context(test->GetContext(), nullptr);
+  auto size = atlas->GetImpellerTexture(content_context)->GetSize();
   // Divide image into four quadrants.
   Scalar half_width = size.width / 2;
   Scalar half_height = size.height / 2;
@@ -118,7 +120,8 @@ TEST_P(AiksTest, DrawAtlasWithOpacity) {
 
 TEST_P(AiksTest, DrawAtlasNoColorFullSize) {
   auto atlas = DlImageImpeller::Make(CreateTextureForFixture("bay_bridge.jpg"));
-  auto size = atlas->impeller_texture()->GetSize();
+  ContentContext content_context(GetContext(), nullptr);
+  auto size = atlas->GetImpellerTexture(content_context)->GetSize();
   std::vector<DlRect> texture_coordinates = {
       DlRect::MakeLTRB(0, 0, size.width, size.height)};
   std::vector<RSTransform> transforms = {MakeTranslation(0, 0)};
@@ -163,6 +166,12 @@ TEST_P(AiksTest, DrawAtlasWithColorAdvancedAndTransform) {
 }
 
 TEST_P(AiksTest, DrawAtlasPlusWideGamut) {
+  // Must be called before any methods that use the context to ensure that
+  // this test is always run with wide gamut support.
+  if (!EnsureContextSupportsWideGamut()) {
+    GTEST_SKIP() << "This backend doesn't yet support wide gamut.";
+  }
+
   DisplayListBuilder builder;
   EXPECT_EQ(GetContext()->GetCapabilities()->GetDefaultColorFormat(),
             PixelFormat::kB10G10R10A10XR);
@@ -182,14 +191,14 @@ TEST_P(AiksTest, DrawAtlasPlusWideGamut) {
 TEST_P(AiksTest, DlAtlasGeometryNoBlendRenamed) {
   auto [texture_coordinates, transforms, atlas] = CreateTestData(this);
 
-  DlAtlasGeometry geom(atlas->impeller_texture(), transforms.data(),
+  ContentContext context(GetContext(), nullptr);
+  DlAtlasGeometry geom(atlas->GetImpellerTexture(context), transforms.data(),
                        texture_coordinates.data(), nullptr, transforms.size(),
                        BlendMode::kSrcOver, {}, std::nullopt);
 
   EXPECT_FALSE(geom.ShouldUseBlend());
   EXPECT_FALSE(geom.ShouldSkip());
 
-  ContentContext context(GetContext(), nullptr);
   auto vertex_buffer =
       geom.CreateSimpleVertexBuffer(context.GetTransientsDataBuffer());
 
@@ -205,14 +214,15 @@ TEST_P(AiksTest, DlAtlasGeometryBlend) {
   for (auto i = 0u; i < texture_coordinates.size(); i++) {
     colors.push_back(DlColor::ARGB(0.5, 1, 1, 1));
   }
-  DlAtlasGeometry geom(
-      atlas->impeller_texture(), transforms.data(), texture_coordinates.data(),
-      colors.data(), transforms.size(), BlendMode::kSrcOver, {}, std::nullopt);
+  ContentContext context(GetContext(), nullptr);
+  DlAtlasGeometry geom(atlas->GetImpellerTexture(context), transforms.data(),
+                       texture_coordinates.data(), colors.data(),
+                       transforms.size(), BlendMode::kSrcOver, {},
+                       std::nullopt);
 
   EXPECT_TRUE(geom.ShouldUseBlend());
   EXPECT_FALSE(geom.ShouldSkip());
 
-  ContentContext context(GetContext(), nullptr);
   auto vertex_buffer =
       geom.CreateBlendVertexBuffer(context.GetTransientsDataBuffer());
 
@@ -228,7 +238,8 @@ TEST_P(AiksTest, DlAtlasGeometryColorButNoBlend) {
   for (auto i = 0u; i < texture_coordinates.size(); i++) {
     colors.push_back(DlColor::ARGB(0.5, 1, 1, 1));
   }
-  DlAtlasGeometry geom(atlas->impeller_texture(), transforms.data(),
+  ContentContext context(GetContext(), nullptr);
+  DlAtlasGeometry geom(atlas->GetImpellerTexture(context), transforms.data(),
                        texture_coordinates.data(), colors.data(),
                        transforms.size(), BlendMode::kSrc, {}, std::nullopt);
 
@@ -245,7 +256,8 @@ TEST_P(AiksTest, DlAtlasGeometrySkip) {
   for (auto i = 0u; i < texture_coordinates.size(); i++) {
     colors.push_back(DlColor::ARGB(0.5, 1, 1, 1));
   }
-  DlAtlasGeometry geom(atlas->impeller_texture(), transforms.data(),
+  ContentContext context(GetContext(), nullptr);
+  DlAtlasGeometry geom(atlas->GetImpellerTexture(context), transforms.data(),
                        texture_coordinates.data(), colors.data(),
                        transforms.size(), BlendMode::kClear, {}, std::nullopt);
   EXPECT_TRUE(geom.ShouldSkip());

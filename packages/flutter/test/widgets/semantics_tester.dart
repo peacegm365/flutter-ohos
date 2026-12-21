@@ -10,15 +10,27 @@ import 'package:flutter/rendering.dart';
 import 'package:flutter_test/flutter_test.dart';
 
 export 'dart:ui' show SemanticsAction, SemanticsFlag, SemanticsFlags;
+
 export 'package:flutter/rendering.dart' show SemanticsData;
 
 const String _matcherHelp =
     'Try dumping the semantics with debugDumpSemanticsTree(DebugSemanticsDumpOrder.inverseHitTest) from the package:flutter/rendering.dart library to see what the semantics tree looks like.';
 
+// TODO(justinmc): Remove this per
+// https://github.com/flutter/flutter/issues/184367.
 /// Test semantics data that is compared against real semantics tree.
 ///
 /// Useful with [hasSemantics] and [SemanticsTester] to test the contents of the
 /// semantics tree.
+///
+/// This class should be avoided due to a high frequency of breakages caused by
+/// small semantics tree changes. Instead, prefer [SemanticsController.find],
+/// accessible via [WidgetTester.semantics], or the matchers [isSemantics] and
+/// [matchesSemantics].
+@Deprecated(
+  'Use `SemanticsController.find`, `isSemantics`, or `matchesSemantics` instead. '
+  'This feature was deprecated after v3.43.0-0.3.pre.',
+)
 class TestSemantics {
   /// Creates an object with some test semantics data.
   ///
@@ -34,6 +46,10 @@ class TestSemantics {
   ///
   ///  * [TestSemantics.fullScreen] 800x600, the test screen's size in logical
   ///    pixels, useful for other full-screen widgets.
+  @Deprecated(
+    'Use `SemanticsController.find`, `isSemantics`, or `matchesSemantics` instead. '
+    'This feature was deprecated after v3.43.0-0.3.pre.',
+  )
   TestSemantics({
     this.id,
     this.flags = 0,
@@ -71,6 +87,10 @@ class TestSemantics {
 
   /// Creates an object with some test semantics data, with the [id] and [rect]
   /// set to the appropriate values for the root node.
+  @Deprecated(
+    'Use `SemanticsController.find`, `isSemantics`, or `matchesSemantics` instead. '
+    'This feature was deprecated after v3.43.0-0.3.pre.',
+  )
   TestSemantics.root({
     this.flags = 0,
     this.actions = 0,
@@ -116,6 +136,10 @@ class TestSemantics {
   /// The [rect] field is required and has no default. The
   /// [TestSemantics.fullScreen] property may be useful as a value; it describes
   /// an 800x600 rectangle, which is the test screen's size in logical pixels.
+  @Deprecated(
+    'Use `SemanticsController.find`, `isSemantics`, or `matchesSemantics` instead. '
+    'This feature was deprecated after v3.43.0-0.3.pre.',
+  )
   TestSemantics.rootChild({
     this.id,
     this.flags = 0,
@@ -485,7 +509,7 @@ class TestSemantics {
       );
     }
 
-    if (controlsNodes != controlsNodes && !setEquals(controlsNodes, node.controlsNodes)) {
+    if (controlsNodes != null && !setEquals(controlsNodes, node.controlsNodes)) {
       return fail(
         'expected node id $id to controls nodes $controlsNodes but found controlling nodes ${node.controlsNodes}',
       );
@@ -692,7 +716,7 @@ class SemanticsTester {
       if (first[i] is LocaleStringAttribute &&
           (second[i] is! LocaleStringAttribute ||
               second[i].range != first[i].range ||
-              (second[i] as LocaleStringAttribute).locale !=
+              (first[i] as LocaleStringAttribute).locale !=
                   (second[i] as LocaleStringAttribute).locale)) {
         return false;
       }
@@ -1145,7 +1169,11 @@ class _IncludesNodeWith extends Matcher {
     this.maxValue,
   }) : assert(
          label != null ||
+             attributedLabel != null ||
              value != null ||
+             attributedValue != null ||
+             hint != null ||
+             attributedHint != null ||
              actions != null ||
              flags != null ||
              flagsCollection != null ||
@@ -1157,8 +1185,15 @@ class _IncludesNodeWith extends Matcher {
              scrollExtentMin != null ||
              maxValueLength != null ||
              currentValueLength != null ||
-             inputType != null,
-         minValue != null || maxValue != null,
+             inputType != null ||
+             minValue != null ||
+             maxValue != null,
+         'At least one matcher field must be non-null so the matcher checks for at least one '
+         'property of a semantics node. Pass any of `label`, `attributedLabel`, `value`, '
+         '`attributedValue`, `hint`, `attributedHint`, `actions`, `flags`, '
+         '`flagsCollection`, `tags`, `increasedValue`, `decreasedValue`, `scrollPosition`, '
+         '`scrollExtentMax`, `scrollExtentMin`, `maxValueLength`, `currentValueLength`, '
+         '`inputType`, `minValue`, or `maxValue`.',
        );
   final AttributedString? attributedLabel;
   final AttributedString? attributedValue;

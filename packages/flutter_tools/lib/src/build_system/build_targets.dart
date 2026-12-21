@@ -6,7 +6,7 @@ import 'package:unified_analytics/unified_analytics.dart';
 
 import '../base/file_system.dart';
 import '../web/compiler_config.dart';
-import './build_system.dart';
+import 'build_system.dart';
 
 /// Commonly used build [Target]s.
 abstract class BuildTargets {
@@ -24,6 +24,8 @@ abstract class BuildTargets {
 }
 
 /// BuildTargets that return NoOpTarget for every action.
+///
+/// This class is required by internal google3 tooling (`mobile/flutter/cli/context`).
 class NoOpBuildTargets extends BuildTargets {
   const NoOpBuildTargets();
 

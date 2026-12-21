@@ -28,81 +28,113 @@ import 'globals.dart' as globals;
 /// Defines what engine artifacts are available (not necessarily on each platform).
 enum Artifact {
   /// The tool which compiles a dart kernel file into native code.
-  genSnapshot,
-  genSnapshotArm64,
-  genSnapshotX64,
+  genSnapshot('gen_snapshot'),
+  genSnapshotArm64('gen_snapshot_arm64'),
+  genSnapshotRiscv64('gen_snapshot_riscv64'),
+  genSnapshotX64('gen_snapshot_x64'),
 
   /// The flutter tester binary.
-  flutterTester,
-  flutterFramework,
-  flutterFrameworkDsym,
-  flutterXcframework,
+  flutterTester('flutter_tester', isExecutable: true),
+  flutterFramework('Flutter.framework'),
+  flutterFrameworkDsym('Flutter.framework.dSYM'),
+  flutterXcframework('Flutter.xcframework'),
 
   /// The framework directory of the macOS desktop.
-  flutterMacOSFramework,
-  flutterMacOSFrameworkDsym,
-  flutterMacOSXcframework,
-  vmSnapshotData,
-  isolateSnapshotData,
-  icuData,
-  platformKernelDill,
-  platformLibrariesJson,
-  flutterPatchedSdkPath,
+  flutterMacOSFramework('FlutterMacOS.framework'),
+  flutterMacOSFrameworkDsym('FlutterMacOS.framework.dSYM'),
+  flutterMacOSXcframework('FlutterMacOS.xcframework'),
+  vmSnapshotData('vm_isolate_snapshot.bin'),
+  isolateSnapshotData('isolate_snapshot.bin'),
+  icuData('icudtl.dat'),
+  platformKernelDill('platform_strong.dill'),
+  platformLibrariesJson('libraries.json'),
+  flutterPatchedSdkPath('', isPatchedSdk: true),
 
   /// The root directory of the dart SDK.
-  engineDartSdkPath,
+  engineDartSdkPath('dart-sdk'),
 
   /// The dart binary used to execute any of the required snapshots.
-  engineDartBinary,
+  engineDartBinary('dart', isExecutable: true),
 
   /// The dart binary for running aot snapshots
-  engineDartAotRuntime,
+  engineDartAotRuntime('dartaotruntime', isExecutable: true),
 
   /// The snapshot of frontend_server compiler.
-  frontendServerSnapshotForEngineDartSdk,
+  frontendServerSnapshotForEngineDartSdk('frontend_server_aot.dart.snapshot'),
 
   /// The root of the Linux desktop sources.
-  linuxDesktopPath,
+  linuxDesktopPath.directory(),
   // The root of the cpp headers for Linux desktop.
-  linuxHeaders,
+  linuxHeaders('flutter_linux'),
 
   /// The root of the Windows desktop sources.
-  windowsDesktopPath,
+  windowsDesktopPath.directory(),
 
   /// The root of the cpp client code for Windows desktop.
-  windowsCppClientWrapper,
+  windowsCppClientWrapper('cpp_client_wrapper'),
 
   /// The root of the sky_engine package.
-  skyEnginePath,
+  skyEnginePath('sky_engine'),
 
   // Fuchsia artifacts from the engine prebuilts.
-  fuchsiaKernelCompiler,
-  fuchsiaFlutterRunner,
+  fuchsiaKernelCompiler('kernel_compiler.snapshot'),
+  fuchsiaFlutterRunner('', isFuchsiaRunner: true),
+  flutterEngineHar('flutter.har'),
 
   /// Tools related to subsetting or icon font files.
-  fontSubset,
-  constFinder,
-
-  /// the flutter engine runtime
-  flutterEngineHar,
+  fontSubset('font-subset', isExecutable: true),
 
   /// The location of file generators.
-  flutterToolsFileGenerators,
+  flutterToolsFileGenerators.directory();
+
+  const Artifact(
+    this._fileName, {
+    this.isExecutable = false,
+    this.isPatchedSdk = false,
+    this.isFuchsiaRunner = false,
+  });
+
+  const Artifact.directory()
+    : _fileName = '',
+      isExecutable = false,
+      isPatchedSdk = false,
+      isFuchsiaRunner = false;
+
+  final String _fileName;
+  final bool isExecutable;
+  final bool isPatchedSdk;
+  final bool isFuchsiaRunner;
+
+  String getFileName(Platform hostPlatform, [BuildMode? mode]) {
+    if (isPatchedSdk) {
+      throw StateError('No filename for sdk path, should not be invoked');
+    }
+    if (isFuchsiaRunner) {
+      if (mode == null) {
+        throw ArgumentError('BuildMode is required for fuchsiaFlutterRunner');
+      }
+      final jitOrAot = mode.isJit ? '_jit' : '_aot';
+      final productOrNo = mode.isRelease ? '_product' : '';
+      return 'flutter$jitOrAot${productOrNo}_runner-0.far';
+    }
+    final exe = (isExecutable && hostPlatform.isWindows) ? '.exe' : '';
+    return '$_fileName$exe';
+  }
 }
 
 /// A subset of [Artifact]s that are platform and build mode independent
 enum HostArtifact {
   /// The root of the web implementation of the dart SDK.
-  flutterWebSdk,
+  flutterWebSdk.directory(),
 
   /// The libraries JSON file for web release builds.
-  flutterWebLibrariesJson,
+  flutterWebLibrariesJson('libraries.json'),
 
   // The flutter.js bootstrapping file provided by the engine.
-  flutterJsDirectory,
+  flutterJsDirectory('flutter_js'),
 
   /// Folder that contains platform dill files for the web sdk.
-  webPlatformKernelFolder,
+  webPlatformKernelFolder('kernel'),
 
   // **NOTE**: All of the precompiled SDKs, summaries, and source maps are
   // strictly with sound null-safety, there is no longer support for unsound
@@ -111,34 +143,54 @@ enum HostArtifact {
   // See https://github.com/flutter/flutter/issues/162846.
 
   /// The summary dill for the dartdevc target.
-  webPlatformDDCKernelDill,
+  webPlatformDDCKernelDill('ddc_outline.dill'),
 
   /// The summary dill for the dart2js target.
-  webPlatformDart2JSKernelDill,
+  webPlatformDart2JSKernelDill('dart2js_platform.dill'),
 
-  /// The precompiled SDKs and sourcemaps for web debug builds with the AMD module system.
-  // TODO(markzipan): delete these when DDC's AMD module system is deprecated, https://github.com/flutter/flutter/issues/142060.
-  webPrecompiledAmdCanvaskitSdk,
-  webPrecompiledAmdCanvaskitSdkSourcemaps,
+  /// The precompiled SDKs and sourcemaps for web debug builds with the stable DDC.
+  webPrecompiledDDCStableSdk('dart_sdk.js'),
+  webPrecompiledDDCStableSdkSourcemaps('dart_sdk.js.map'),
 
-  /// The precompiled SDKs and sourcemaps for web debug builds with the DDC
-  /// library bundle module system. Only SDKs built with sound null-safety are
-  /// provided here.
-  webPrecompiledDdcLibraryBundleCanvaskitSdk,
-  webPrecompiledDdcLibraryBundleCanvaskitSdkSourcemaps,
+  /// The precompiled SDKs and sourcemaps for web debug builds with the canary DDC.
+  webPrecompiledDDCCanarySdk('dart_sdk.js'),
+  webPrecompiledDDCCanarySdkSourcemaps('dart_sdk.js.map'),
 
-  iosDeploy,
-  idevicesyslog,
-  idevicescreenshot,
-  iproxy,
+  iosDeploy('ios-deploy'),
+  idevicesyslog('idevicesyslog'),
+  iproxy('iproxy'),
+
+  idevicescreenshot('idevicescreenshot'),
 
   /// The root of the sky_engine package.
-  skyEnginePath,
+  skyEnginePath('sky_engine'),
 
   // The Impeller shader compiler.
-  impellerc,
+  impellerc('impellerc', isExecutable: true),
   // Impeller's tessellation library.
-  libtessellator,
+  libtessellator('libtessellator', isDll: true);
+
+  const HostArtifact(this._fileName, {this.isExecutable = false, this.isDll = false});
+
+  const HostArtifact.directory() : _fileName = '', isExecutable = false, isDll = false;
+
+  final String _fileName;
+  final bool isExecutable;
+  final bool isDll;
+
+  String getFileName(Platform platform) {
+    if (isDll) {
+      var dll = '.so';
+      if (platform.isWindows) {
+        dll = '.dll';
+      } else if (platform.isMacOS) {
+        dll = '.dylib';
+      }
+      return '$_fileName$dll';
+    }
+    final exe = (isExecutable && platform.isWindows) ? '.exe' : '';
+    return '$_fileName$exe';
+  }
 }
 
 // TODO(knopp): Remove once darwin artifacts are universal and moved out of darwin-x64
@@ -146,7 +198,7 @@ String _enginePlatformDirectoryName(TargetPlatform platform) {
   if (platform == TargetPlatform.darwin) {
     return 'darwin-x64';
   }
-  return getNameForTargetPlatform(platform);
+  return platform.getName();
 }
 
 // Remove android target platform type.
@@ -160,6 +212,7 @@ TargetPlatform? _mapTargetPlatform(TargetPlatform? targetPlatform) {
     case TargetPlatform.darwin:
     case TargetPlatform.linux_x64:
     case TargetPlatform.linux_arm64:
+    case TargetPlatform.linux_riscv64:
     case TargetPlatform.windows_x64:
     case TargetPlatform.windows_arm64:
     case TargetPlatform.fuchsia_arm64:
@@ -175,121 +228,6 @@ TargetPlatform? _mapTargetPlatform(TargetPlatform? targetPlatform) {
     case TargetPlatform.unsupported:
     case null:
       return targetPlatform;
-  }
-}
-
-String? _artifactToFileName(Artifact artifact, Platform hostPlatform, [BuildMode? mode]) {
-  final exe = hostPlatform.isWindows ? '.exe' : '';
-  switch (artifact) {
-    case Artifact.genSnapshot:
-      return 'gen_snapshot';
-    case Artifact.genSnapshotArm64:
-      return 'gen_snapshot_arm64';
-    case Artifact.genSnapshotX64:
-      return 'gen_snapshot_x64';
-    case Artifact.flutterTester:
-      return 'flutter_tester$exe';
-    case Artifact.flutterFramework:
-      return 'Flutter.framework';
-    case Artifact.flutterFrameworkDsym:
-      return 'Flutter.framework.dSYM';
-    case Artifact.flutterXcframework:
-      return 'Flutter.xcframework';
-    case Artifact.flutterMacOSFramework:
-      return 'FlutterMacOS.framework';
-    case Artifact.flutterMacOSFrameworkDsym:
-      return 'FlutterMacOS.framework.dSYM';
-    case Artifact.flutterMacOSXcframework:
-      return 'FlutterMacOS.xcframework';
-    case Artifact.vmSnapshotData:
-      return 'vm_isolate_snapshot.bin';
-    case Artifact.isolateSnapshotData:
-      return 'isolate_snapshot.bin';
-    case Artifact.icuData:
-      return 'icudtl.dat';
-    case Artifact.platformKernelDill:
-      return 'platform_strong.dill';
-    case Artifact.platformLibrariesJson:
-      return 'libraries.json';
-    case Artifact.flutterPatchedSdkPath:
-      assert(false, 'No filename for sdk path, should not be invoked');
-      return null;
-    case Artifact.engineDartSdkPath:
-      return 'dart-sdk';
-    case Artifact.engineDartBinary:
-      return 'dart$exe';
-    case Artifact.engineDartAotRuntime:
-      return 'dartaotruntime$exe';
-    case Artifact.frontendServerSnapshotForEngineDartSdk:
-      return 'frontend_server_aot.dart.snapshot';
-    case Artifact.linuxDesktopPath:
-      return '';
-    case Artifact.linuxHeaders:
-      return 'flutter_linux';
-    case Artifact.windowsCppClientWrapper:
-      return 'cpp_client_wrapper';
-    case Artifact.windowsDesktopPath:
-      return '';
-    case Artifact.skyEnginePath:
-      return 'sky_engine';
-    case Artifact.fuchsiaKernelCompiler:
-      return 'kernel_compiler.snapshot';
-    case Artifact.fuchsiaFlutterRunner:
-      final jitOrAot = mode!.isJit ? '_jit' : '_aot';
-      final productOrNo = mode.isRelease ? '_product' : '';
-      return 'flutter$jitOrAot${productOrNo}_runner-0.far';
-    case Artifact.fontSubset:
-      return 'font-subset$exe';
-    case Artifact.constFinder:
-      return 'const_finder.dart.snapshot';
-    case Artifact.flutterEngineHar:
-      return 'flutter.har';
-    case Artifact.flutterToolsFileGenerators:
-      return '';
-  }
-}
-
-String _hostArtifactToFileName(HostArtifact artifact, Platform platform) {
-  final exe = platform.isWindows ? '.exe' : '';
-  var dll = '.so';
-  if (platform.isWindows) {
-    dll = '.dll';
-  } else if (platform.isMacOS) {
-    dll = '.dylib';
-  }
-  switch (artifact) {
-    case HostArtifact.flutterWebSdk:
-      return '';
-    case HostArtifact.flutterJsDirectory:
-      return 'flutter_js';
-    case HostArtifact.iosDeploy:
-      return 'ios-deploy';
-    case HostArtifact.idevicesyslog:
-      return 'idevicesyslog';
-    case HostArtifact.idevicescreenshot:
-      return 'idevicescreenshot';
-    case HostArtifact.iproxy:
-      return 'iproxy';
-    case HostArtifact.skyEnginePath:
-      return 'sky_engine';
-    case HostArtifact.webPlatformKernelFolder:
-      return 'kernel';
-    case HostArtifact.webPlatformDDCKernelDill:
-      return 'ddc_outline.dill';
-    case HostArtifact.webPlatformDart2JSKernelDill:
-      return 'dart2js_platform.dill';
-    case HostArtifact.flutterWebLibrariesJson:
-      return 'libraries.json';
-    case HostArtifact.webPrecompiledAmdCanvaskitSdk:
-    case HostArtifact.webPrecompiledDdcLibraryBundleCanvaskitSdk:
-      return 'dart_sdk.js';
-    case HostArtifact.webPrecompiledAmdCanvaskitSdkSourcemaps:
-    case HostArtifact.webPrecompiledDdcLibraryBundleCanvaskitSdkSourcemaps:
-      return 'dart_sdk.js.map';
-    case HostArtifact.impellerc:
-      return 'impellerc$exe';
-    case HostArtifact.libtessellator:
-      return 'libtessellator$dll';
   }
 }
 
@@ -362,22 +300,29 @@ abstract class Artifacts {
     return _TestLocalEngine(localEngine, localEngineHost, fileSystem ?? MemoryFileSystem.test());
   }
 
-  static Artifacts getLocalEngine(EngineBuildPaths engineBuildPaths) {
+  static Artifacts getLocalEngine(
+    EngineBuildPaths engineBuildPaths, {
+    required Cache cache,
+    required FileSystem fileSystem,
+    required OperatingSystemUtils operatingSystemUtils,
+    required Platform platform,
+    required ProcessManager processManager,
+  }) {
     Artifacts artifacts = CachedArtifacts(
-      fileSystem: globals.fs,
-      platform: globals.platform,
-      cache: globals.cache,
-      operatingSystemUtils: globals.os,
+      fileSystem: fileSystem,
+      platform: platform,
+      cache: cache,
+      operatingSystemUtils: operatingSystemUtils,
     );
     if (engineBuildPaths.hostEngine != null && engineBuildPaths.targetEngine != null) {
       artifacts = CachedLocalEngineArtifacts(
         engineBuildPaths.hostEngine!,
         engineOutPath: engineBuildPaths.targetEngine!,
-        cache: globals.cache,
-        fileSystem: globals.fs,
-        processManager: globals.processManager,
-        platform: globals.platform,
-        operatingSystemUtils: globals.os,
+        cache: cache,
+        fileSystem: fileSystem,
+        processManager: processManager,
+        platform: platform,
+        operatingSystemUtils: operatingSystemUtils,
         parent: artifacts,
       );
     }
@@ -385,9 +330,9 @@ abstract class Artifacts {
       artifacts = CachedLocalWebSdkArtifacts(
         parent: artifacts,
         webSdkPath: engineBuildPaths.webSdk!,
-        fileSystem: globals.fs,
-        platform: globals.platform,
-        operatingSystemUtils: globals.os,
+        fileSystem: fileSystem,
+        platform: platform,
+        operatingSystemUtils: operatingSystemUtils,
       );
     }
     return artifacts;
@@ -418,17 +363,67 @@ abstract class Artifacts {
   LocalEngineInfo? get localEngineInfo;
 }
 
+/// Artifacts that can be changed after they are created.
+///
+/// Commands are created when the tool starts up, before the command line has
+/// been parsed, so the artifacts they need to build against are not yet known.
+/// A [DeferredArtifacts] can be used in their place, then [resolve]d once the
+/// required artifacts are known.
+///
+/// Paths read before [resolve] is called are out of date, so must not be
+/// cached.
+class DeferredArtifacts implements Artifacts {
+  DeferredArtifacts(this._artifacts);
+
+  Artifacts _artifacts;
+  var _isResolved = false;
+
+  /// Uses [artifacts] from here on.
+  ///
+  /// Called before any command runs, and only once.
+  void resolve(Artifacts artifacts) {
+    assert(!_isResolved, 'The artifacts to build against have already been resolved.');
+    _isResolved = true;
+    _artifacts = artifacts;
+  }
+
+  @override
+  String getArtifactPath(
+    Artifact artifact, {
+    TargetPlatform? platform,
+    BuildMode? mode,
+    EnvironmentType? environmentType,
+  }) {
+    return _artifacts.getArtifactPath(
+      artifact,
+      platform: platform,
+      mode: mode,
+      environmentType: environmentType,
+    );
+  }
+
+  @override
+  FileSystemEntity getHostArtifact(HostArtifact artifact) => _artifacts.getHostArtifact(artifact);
+
+  @override
+  String getEngineType(TargetPlatform platform, [BuildMode? mode]) =>
+      _artifacts.getEngineType(platform, mode);
+
+  @override
+  bool get usesLocalArtifacts => _artifacts.usesLocalArtifacts;
+
+  @override
+  LocalEngineInfo? get localEngineInfo => _artifacts.localEngineInfo;
+}
+
 /// Manages the engine artifacts downloaded to the local cache.
 class CachedArtifacts implements Artifacts {
   CachedArtifacts({
-    required FileSystem fileSystem,
-    required Platform platform,
-    required Cache cache,
-    required OperatingSystemUtils operatingSystemUtils,
-  }) : _fileSystem = fileSystem,
-       _platform = platform,
-       _cache = cache,
-       _operatingSystemUtils = operatingSystemUtils;
+    required this._fileSystem,
+    required this._platform,
+    required this._cache,
+    required this._operatingSystemUtils,
+  });
 
   final FileSystem _fileSystem;
   final Platform _platform;
@@ -442,66 +437,36 @@ class CachedArtifacts implements Artifacts {
   FileSystemEntity getHostArtifact(HostArtifact artifact) {
     switch (artifact) {
       case HostArtifact.flutterWebSdk:
-        final String path = _getFlutterWebSdkPath();
-        return _fileSystem.directory(path);
       case HostArtifact.flutterWebLibrariesJson:
-        final String path = _fileSystem.path.join(
-          _getFlutterWebSdkPath(),
-          _hostArtifactToFileName(artifact, _platform),
-        );
-        return _fileSystem.file(path);
       case HostArtifact.flutterJsDirectory:
-        final String path = _fileSystem.path.join(_getFlutterWebSdkPath(), 'flutter_js');
-        return _fileSystem.directory(path);
       case HostArtifact.webPlatformKernelFolder:
-        final String path = _fileSystem.path.join(_getFlutterWebSdkPath(), 'kernel');
-        return _fileSystem.file(path);
       case HostArtifact.webPlatformDDCKernelDill:
       case HostArtifact.webPlatformDart2JSKernelDill:
-        final String path = _fileSystem.path.join(
-          _getFlutterWebSdkPath(),
-          'kernel',
-          _hostArtifactToFileName(artifact, _platform),
-        );
-        return _fileSystem.file(path);
-      case HostArtifact.webPrecompiledAmdCanvaskitSdk:
-      case HostArtifact.webPrecompiledAmdCanvaskitSdkSourcemaps:
-        final String path = _fileSystem.path.join(
-          _getFlutterWebSdkPath(),
-          'kernel',
-          'amd-canvaskit',
-          _hostArtifactToFileName(artifact, _platform),
-        );
-        return _fileSystem.file(path);
-      case HostArtifact.webPrecompiledDdcLibraryBundleCanvaskitSdk:
-      case HostArtifact.webPrecompiledDdcLibraryBundleCanvaskitSdkSourcemaps:
-        final String path = _fileSystem.path.join(
-          _getFlutterWebSdkPath(),
-          'kernel',
-          'ddcLibraryBundle-canvaskit',
-          _hostArtifactToFileName(artifact, _platform),
-        );
-        return _fileSystem.file(path);
+      case HostArtifact.webPrecompiledDDCStableSdk:
+      case HostArtifact.webPrecompiledDDCStableSdkSourcemaps:
+      case HostArtifact.webPrecompiledDDCCanarySdk:
+      case HostArtifact.webPrecompiledDDCCanarySdkSourcemaps:
+        return _resolveWebArtifact(artifact, _getFlutterWebSdkPath(), _fileSystem, _platform);
       case HostArtifact.idevicesyslog:
       case HostArtifact.idevicescreenshot:
-        final String artifactFileName = _hostArtifactToFileName(artifact, _platform);
+        final String artifactFileName = artifact.getFileName(_platform);
         return _cache.getArtifactDirectory('libimobiledevice').childFile(artifactFileName);
       case HostArtifact.skyEnginePath:
         final Directory dartPackageDirectory = _cache.getCacheDir('pkg');
         final String path = _fileSystem.path.join(
           dartPackageDirectory.path,
-          _hostArtifactToFileName(artifact, _platform),
+          artifact.getFileName(_platform),
         );
         return _fileSystem.directory(path);
       case HostArtifact.iosDeploy:
-        final String artifactFileName = _hostArtifactToFileName(artifact, _platform);
+        final String artifactFileName = artifact.getFileName(_platform);
         return _cache.getArtifactDirectory('ios-deploy').childFile(artifactFileName);
       case HostArtifact.iproxy:
-        final String artifactFileName = _hostArtifactToFileName(artifact, _platform);
+        final String artifactFileName = artifact.getFileName(_platform);
         return _cache.getArtifactDirectory('libusbmuxd').childFile(artifactFileName);
       case HostArtifact.impellerc:
       case HostArtifact.libtessellator:
-        final String artifactFileName = _hostArtifactToFileName(artifact, _platform);
+        final String artifactFileName = artifact.getFileName(_platform);
         final String engineDir = _getEngineArtifactsPath(
           _currentHostPlatform(_platform, _operatingSystemUtils),
         )!;
@@ -517,42 +482,25 @@ class CachedArtifacts implements Artifacts {
     EnvironmentType? environmentType,
   }) {
     platform = _mapTargetPlatform(platform);
-    switch (platform) {
-      case TargetPlatform.android:
-      case TargetPlatform.android_arm:
-      case TargetPlatform.android_arm64:
-      case TargetPlatform.android_x64:
+    switch (platform?.os) {
+      case .android:
         assert(platform != TargetPlatform.android);
         return _getAndroidArtifactPath(artifact, platform!, mode!);
-      case TargetPlatform.ios:
+      case .ohos:
+        return _getHostArtifactPath(artifact, platform!, mode);
+      case .ios:
         return _getIosArtifactPath(artifact, platform!, mode, environmentType);
-      case TargetPlatform.darwin:
-      case TargetPlatform.linux_x64:
-      case TargetPlatform.linux_arm64:
-      case TargetPlatform.windows_x64:
-      case TargetPlatform.windows_arm64:
+      case .macos || .linux || .windows:
         return _getDesktopArtifactPath(artifact, platform!, mode);
-      case TargetPlatform.fuchsia_arm64:
-      case TargetPlatform.fuchsia_x64:
+      case .fuchsia:
         return _getFuchsiaArtifactPath(artifact, platform!, mode!);
-      case TargetPlatform.ohos:
-      case TargetPlatform.ohos_arm:
-      case TargetPlatform.ohos_arm64:
-      case TargetPlatform.ohos_x64:
-        return _getOhosArtifactPath(
-          artifact,
-          platform ?? _currentHostPlatform(_platform, _operatingSystemUtils),
-          mode!,
-        );
-      case TargetPlatform.tester:
-      case TargetPlatform.web_javascript:
-      case null:
+      case .tester || .web || null:
         return _getHostArtifactPath(
           artifact,
           platform ?? _currentHostPlatform(_platform, _operatingSystemUtils),
           mode,
         );
-      case TargetPlatform.unsupported:
+      case .unsupported:
         TargetPlatform.throwUnsupportedTarget();
     }
   }
@@ -569,25 +517,21 @@ class CachedArtifacts implements Artifacts {
     switch (artifact) {
       case Artifact.genSnapshot:
       case Artifact.genSnapshotArm64:
+      case Artifact.genSnapshotRiscv64:
       case Artifact.genSnapshotX64:
-        return _fileSystem.path.join(engineDir, _artifactToFileName(artifact, _platform));
+        return _fileSystem.path.join(engineDir, artifact.getFileName(_platform));
       case Artifact.engineDartSdkPath:
       case Artifact.engineDartBinary:
       case Artifact.engineDartAotRuntime:
       case Artifact.frontendServerSnapshotForEngineDartSdk:
-        return _getDesktopCompilerArtifactPath(artifact, platform, mode);
-      case Artifact.flutterPatchedSdkPath:
-      case Artifact.platformKernelDill:
-      case Artifact.platformLibrariesJson:
-        return _getDesktopCompilerArtifactPath(artifact, platform, mode);
+      case Artifact.flutterFramework:
+      case Artifact.flutterFrameworkDsym:
       case Artifact.flutterMacOSFramework:
         return _getMacOSFrameworkPath(engineDir, _fileSystem, _platform);
       case Artifact.flutterMacOSFrameworkDsym:
         return _getMacOSFrameworkDsymPath(engineDir, _fileSystem, _platform);
-      case Artifact.constFinder:
-      case Artifact.flutterFramework:
-      case Artifact.flutterFrameworkDsym:
       case Artifact.flutterMacOSXcframework:
+      case Artifact.flutterPatchedSdkPath:
       case Artifact.flutterTester:
       case Artifact.flutterXcframework:
       case Artifact.fontSubset:
@@ -597,6 +541,8 @@ class CachedArtifacts implements Artifacts {
       case Artifact.isolateSnapshotData:
       case Artifact.linuxDesktopPath:
       case Artifact.linuxHeaders:
+      case Artifact.platformKernelDill:
+      case Artifact.platformLibrariesJson:
       case Artifact.skyEnginePath:
       case Artifact.vmSnapshotData:
       case Artifact.windowsCppClientWrapper:
@@ -607,58 +553,12 @@ class CachedArtifacts implements Artifacts {
     }
   }
 
-  String _getDesktopCompilerArtifactPath(
-    Artifact artifact,
-    TargetPlatform platform,
-    BuildMode? mode,
-  ) {
-    // Desktop debug/hot-reload still use the fork's JIT SDK. Only AOT must
-    // match the ABI numbering of the published desktop gen_snapshot/engine.
-    if (mode != BuildMode.profile && mode != BuildMode.release) {
-      return _getHostArtifactPath(artifact, platform, mode);
-    }
-    final String root = _fileSystem.path.join(
-      _cache.getArtifactDirectory('engine').path,
-      'desktop-compiler',
-    );
-    final String sdk = _fileSystem.path.join(root, 'dart-sdk');
-    final String patchedSdk = _fileSystem.path.join(
-      root,
-      'common',
-      mode == BuildMode.release ? 'flutter_patched_sdk_product' : 'flutter_patched_sdk',
-    );
-    return switch (artifact) {
-      Artifact.engineDartSdkPath => sdk,
-      Artifact.engineDartBinary || Artifact.engineDartAotRuntime => _fileSystem.path.join(
-        sdk,
-        'bin',
-        _artifactToFileName(artifact, _platform),
-      ),
-      Artifact.frontendServerSnapshotForEngineDartSdk => _fileSystem.path.join(
-        sdk,
-        'bin',
-        'snapshots',
-        _artifactToFileName(artifact, _platform),
-      ),
-      Artifact.flutterPatchedSdkPath => patchedSdk,
-      Artifact.platformKernelDill => _fileSystem.path.join(
-        patchedSdk,
-        _artifactToFileName(artifact, _platform),
-      ),
-      Artifact.platformLibrariesJson => _fileSystem.path.join(
-        patchedSdk,
-        'lib',
-        _artifactToFileName(artifact, _platform),
-      ),
-      _ => throw StateError('Not a desktop compiler artifact: $artifact'),
-    };
-  }
-
   String _getAndroidArtifactPath(Artifact artifact, TargetPlatform platform, BuildMode mode) {
     final String engineDir = _getEngineArtifactsPath(platform, mode)!;
     switch (artifact) {
       case Artifact.genSnapshot:
       case Artifact.genSnapshotArm64:
+      case Artifact.genSnapshotRiscv64:
       case Artifact.genSnapshotX64:
         assert(mode != BuildMode.debug, 'Artifact $artifact only available in non-debug mode.');
 
@@ -670,17 +570,12 @@ class CachedArtifacts implements Artifacts {
           hostPlatform = HostPlatform.darwin_x64;
         }
 
-        final String hostPlatformName = getNameForHostPlatform(hostPlatform);
-        return _fileSystem.path.join(
-          engineDir,
-          hostPlatformName,
-          _artifactToFileName(artifact, _platform),
-        );
+        final String hostPlatformName = hostPlatform.cliName;
+        return _fileSystem.path.join(engineDir, hostPlatformName, artifact.getFileName(_platform));
       case Artifact.engineDartSdkPath:
       case Artifact.engineDartBinary:
       case Artifact.engineDartAotRuntime:
       case Artifact.frontendServerSnapshotForEngineDartSdk:
-      case Artifact.constFinder:
       case Artifact.flutterFramework:
       case Artifact.flutterFrameworkDsym:
       case Artifact.flutterMacOSFramework:
@@ -702,8 +597,8 @@ class CachedArtifacts implements Artifacts {
       case Artifact.vmSnapshotData:
       case Artifact.windowsCppClientWrapper:
       case Artifact.windowsDesktopPath:
-      case Artifact.flutterEngineHar:
       case Artifact.flutterToolsFileGenerators:
+      case Artifact.flutterEngineHar:
         return _getHostArtifactPath(artifact, platform, mode);
     }
   }
@@ -717,9 +612,10 @@ class CachedArtifacts implements Artifacts {
     switch (artifact) {
       case Artifact.genSnapshot:
       case Artifact.genSnapshotArm64:
+      case Artifact.genSnapshotRiscv64:
       case Artifact.genSnapshotX64:
       case Artifact.flutterXcframework:
-        final String artifactFileName = _artifactToFileName(artifact, _platform)!;
+        final String artifactFileName = artifact.getFileName(_platform);
         final String engineDir = _getEngineArtifactsPath(platform, mode)!;
         return _fileSystem.path.join(engineDir, artifactFileName);
       case Artifact.flutterFramework:
@@ -732,7 +628,6 @@ class CachedArtifacts implements Artifacts {
       case Artifact.engineDartBinary:
       case Artifact.engineDartAotRuntime:
       case Artifact.frontendServerSnapshotForEngineDartSdk:
-      case Artifact.constFinder:
       case Artifact.flutterMacOSFramework:
       case Artifact.flutterMacOSFrameworkDsym:
       case Artifact.flutterMacOSXcframework:
@@ -770,21 +665,21 @@ class CachedArtifacts implements Artifacts {
         final genSnapshot = mode.isRelease ? 'gen_snapshot_product' : 'gen_snapshot';
         return _fileSystem.path.join(root, runtime, 'dart_binaries', genSnapshot);
       case Artifact.genSnapshotArm64:
+      case Artifact.genSnapshotRiscv64:
       case Artifact.genSnapshotX64:
         throw ArgumentError('$artifact is not available on this platform');
       case Artifact.flutterPatchedSdkPath:
         const artifactFileName = 'flutter_runner_patched_sdk';
         return _fileSystem.path.join(root, runtime, artifactFileName);
       case Artifact.platformKernelDill:
-        final String artifactFileName = _artifactToFileName(artifact, _platform, mode)!;
+        final String artifactFileName = artifact.getFileName(_platform, mode);
         return _fileSystem.path.join(root, runtime, 'flutter_runner_patched_sdk', artifactFileName);
       case Artifact.fuchsiaKernelCompiler:
-        final String artifactFileName = _artifactToFileName(artifact, _platform, mode)!;
+        final String artifactFileName = artifact.getFileName(_platform, mode);
         return _fileSystem.path.join(root, runtime, 'dart_binaries', artifactFileName);
       case Artifact.fuchsiaFlutterRunner:
-        final String artifactFileName = _artifactToFileName(artifact, _platform, mode)!;
+        final String artifactFileName = artifact.getFileName(_platform, mode);
         return _fileSystem.path.join(root, runtime, artifactFileName);
-      case Artifact.constFinder:
       case Artifact.flutterFramework:
       case Artifact.flutterFrameworkDsym:
       case Artifact.flutterMacOSFramework:
@@ -812,10 +707,6 @@ class CachedArtifacts implements Artifacts {
     }
   }
 
-  String _getOhosArtifactPath(Artifact artifact, TargetPlatform platform, BuildMode mode) {
-    return _getHostArtifactPath(artifact, platform, mode);
-  }
-
   String _getFlutterPatchedSdkPath(BuildMode? mode) {
     final String engineArtifactsPath = _cache.getArtifactDirectory('engine').path;
     return _fileSystem.path.join(
@@ -831,12 +722,15 @@ class CachedArtifacts implements Artifacts {
 
   String _getHostArtifactPath(Artifact artifact, TargetPlatform platform, BuildMode? mode) {
     switch (artifact) {
+      case Artifact.flutterEngineHar:
+        return _fileSystem.path.join(
+          _getEngineArtifactsPath(platform, mode)!,
+          artifact.getFileName(_platform, mode),
+        );
       case Artifact.genSnapshot:
       case Artifact.genSnapshotArm64:
+      case Artifact.genSnapshotRiscv64:
       case Artifact.genSnapshotX64:
-        if (platform.isOhos) {
-          return _getAndroidArtifactPath(artifact, platform, mode!);
-        }
         // For script snapshots any gen_snapshot binary will do. Returning gen_snapshot for
         // android_arm in profile mode because it is available on all supported host platforms.
         return _getAndroidArtifactPath(artifact, TargetPlatform.android_arm, BuildMode.profile);
@@ -845,7 +739,7 @@ class CachedArtifacts implements Artifacts {
           _dartSdkPath(_cache),
           'bin',
           'snapshots',
-          _artifactToFileName(artifact, _platform),
+          artifact.getFileName(_platform),
         );
       case Artifact.flutterTester:
       case Artifact.vmSnapshotData:
@@ -856,18 +750,18 @@ class CachedArtifacts implements Artifacts {
         return _fileSystem.path.join(
           engineArtifactsPath,
           platformDirName,
-          _artifactToFileName(artifact, _platform, mode),
+          artifact.getFileName(_platform, mode),
         );
       case Artifact.platformKernelDill:
         return _fileSystem.path.join(
           _getFlutterPatchedSdkPath(mode),
-          _artifactToFileName(artifact, _platform),
+          artifact.getFileName(_platform),
         );
       case Artifact.platformLibrariesJson:
         return _fileSystem.path.join(
           _getFlutterPatchedSdkPath(mode),
           'lib',
-          _artifactToFileName(artifact, _platform),
+          artifact.getFileName(_platform),
         );
       case Artifact.flutterPatchedSdkPath:
         return _getFlutterPatchedSdkPath(mode);
@@ -875,11 +769,7 @@ class CachedArtifacts implements Artifacts {
         return _dartSdkPath(_cache);
       case Artifact.engineDartBinary:
       case Artifact.engineDartAotRuntime:
-        return _fileSystem.path.join(
-          _dartSdkPath(_cache),
-          'bin',
-          _artifactToFileName(artifact, _platform),
-        );
+        return _fileSystem.path.join(_dartSdkPath(_cache), 'bin', artifact.getFileName(_platform));
       case Artifact.flutterMacOSFramework:
         String platformDirName = _enginePlatformDirectoryName(platform);
         if (mode == BuildMode.profile || mode == BuildMode.release) {
@@ -917,7 +807,7 @@ class CachedArtifacts implements Artifacts {
         return _fileSystem.path.join(
           engineArtifactsPath,
           platformDirName,
-          _artifactToFileName(artifact, _platform, mode),
+          artifact.getFileName(_platform, mode),
         );
       case Artifact.windowsCppClientWrapper:
         final String platformDirName = _enginePlatformDirectoryName(platform);
@@ -925,20 +815,16 @@ class CachedArtifacts implements Artifacts {
         return _fileSystem.path.join(
           engineArtifactsPath,
           platformDirName,
-          _artifactToFileName(artifact, _platform, mode),
+          artifact.getFileName(_platform, mode),
         );
       case Artifact.skyEnginePath:
         final Directory dartPackageDirectory = _cache.getCacheDir('pkg');
-        return _fileSystem.path.join(
-          dartPackageDirectory.path,
-          _artifactToFileName(artifact, _platform),
-        );
+        return _fileSystem.path.join(dartPackageDirectory.path, artifact.getFileName(_platform));
       case Artifact.fontSubset:
-      case Artifact.constFinder:
         return _cache
             .getArtifactDirectory('engine')
             .childDirectory(_enginePlatformDirectoryName(platform))
-            .childFile(_artifactToFileName(artifact, _platform, mode)!)
+            .childFile(artifact.getFileName(_platform, mode))
             .path;
       case Artifact.flutterFramework:
       case Artifact.flutterFrameworkDsym:
@@ -946,11 +832,6 @@ class CachedArtifacts implements Artifacts {
       case Artifact.fuchsiaFlutterRunner:
       case Artifact.fuchsiaKernelCompiler:
         throw StateError('Artifact $artifact not available for platform $platform.');
-      case Artifact.flutterEngineHar:
-        return _fileSystem.path.join(
-          _getEngineArtifactsPath(platform, mode)!,
-          _artifactToFileName(artifact, _platform, mode),
-        );
       case Artifact.flutterToolsFileGenerators:
         return _getFileGeneratorsPath();
     }
@@ -959,12 +840,12 @@ class CachedArtifacts implements Artifacts {
   String? _getEngineArtifactsPath(TargetPlatform platform, [BuildMode? mode]) {
     final String engineDir = _cache.getArtifactDirectory('engine').path;
     final String platformName = _enginePlatformDirectoryName(platform);
-    switch (platform) {
-      case TargetPlatform.linux_x64:
-      case TargetPlatform.linux_arm64:
-      case TargetPlatform.darwin:
-      case TargetPlatform.windows_x64:
-      case TargetPlatform.windows_arm64:
+    if (platform == TargetPlatform.android) {
+      assert(false, 'cannot use TargetPlatform.android to look up artifacts');
+      return null;
+    }
+    switch (platform.os) {
+      case .linux || .macos || .windows:
         // TODO(zanderso): remove once debug desktop artifacts are uploaded
         // under a separate directory from the host artifacts.
         // https://github.com/flutter/flutter/issues/38935
@@ -973,27 +854,14 @@ class CachedArtifacts implements Artifacts {
         }
         final suffix = mode != BuildMode.debug ? '-${kebabCase(mode.cliName)}' : '';
         return _fileSystem.path.join(engineDir, platformName + suffix);
-      case TargetPlatform.fuchsia_arm64:
-      case TargetPlatform.fuchsia_x64:
-      case TargetPlatform.tester:
-      case TargetPlatform.web_javascript:
+      case .fuchsia || .tester || .web:
         assert(mode == null, 'Platform $platform does not support different build modes.');
         return _fileSystem.path.join(engineDir, platformName);
-      case TargetPlatform.ios:
-      case TargetPlatform.android_arm:
-      case TargetPlatform.android_arm64:
-      case TargetPlatform.android_x64:
-      case TargetPlatform.ohos:
-      case TargetPlatform.ohos_arm:
-      case TargetPlatform.ohos_arm64:
-      case TargetPlatform.ohos_x64:
+      case .ios || .android || .ohos:
         assert(mode != null, 'Need to specify a build mode for platform $platform.');
         final suffix = mode != BuildMode.debug ? '-${kebabCase(mode!.cliName)}' : '';
         return _fileSystem.path.join(engineDir, platformName + suffix);
-      case TargetPlatform.android:
-        assert(false, 'cannot use TargetPlatform.android to look up artifacts');
-        return null;
-      case TargetPlatform.unsupported:
+      case .unsupported:
         TargetPlatform.throwUnsupportedTarget();
     }
   }
@@ -1007,9 +875,11 @@ TargetPlatform _currentHostPlatform(Platform platform, OperatingSystemUtils oper
     return TargetPlatform.darwin;
   }
   if (platform.isLinux) {
-    return operatingSystemUtils.hostPlatform == HostPlatform.linux_x64
-        ? TargetPlatform.linux_x64
-        : TargetPlatform.linux_arm64;
+    return switch (operatingSystemUtils.hostPlatform) {
+      HostPlatform.linux_x64 => TargetPlatform.linux_x64,
+      HostPlatform.linux_riscv64 => TargetPlatform.linux_riscv64,
+      _ => TargetPlatform.linux_arm64,
+    };
   }
   if (platform.isWindows) {
     return operatingSystemUtils.hostPlatform == HostPlatform.windows_arm64
@@ -1032,13 +902,16 @@ Directory _getIosFlutterFrameworkPlatformDirectory(
 ) {
   final Directory xcframeworkDirectory = fileSystem
       .directory(engineDirectory)
-      .childDirectory(_artifactToFileName(Artifact.flutterXcframework, hostPlatform)!);
+      .childDirectory(Artifact.flutterXcframework.getFileName(hostPlatform));
 
   if (!xcframeworkDirectory.existsSync()) {
     throwToolExit(
       'No xcframework found at ${xcframeworkDirectory.path}. Try running "flutter precache --ios".',
     );
   }
+
+  // NOTE: If you modify this function, you should likely also update the equivalent implementation in
+  // packages/flutter_tools/templates/add_to_app/darwin/Tools/FlutterToolHelper/FlutterAssembleToolHelper.swift.tmpl
   for (final Directory platformDirectory
       in xcframeworkDirectory.listSync().whereType<Directory>()) {
     if (!platformDirectory.basename.startsWith('ios-')) {
@@ -1067,9 +940,7 @@ String _getIosFrameworkPath(
     fileSystem,
     hostPlatform,
   );
-  return platformDir
-      .childDirectory(_artifactToFileName(Artifact.flutterFramework, hostPlatform)!)
-      .path;
+  return platformDir.childDirectory(Artifact.flutterFramework.getFileName(hostPlatform)).path;
 }
 
 /// Returns the path to Flutter.framework.dSYM.
@@ -1087,7 +958,7 @@ String _getIosFrameworkDsymPath(
   );
   return platformDir
       .childDirectory('dSYMs')
-      .childDirectory(_artifactToFileName(Artifact.flutterFrameworkDsym, hostPlatform)!)
+      .childDirectory(Artifact.flutterFrameworkDsym.getFileName(hostPlatform))
       .path;
 }
 
@@ -1104,13 +975,15 @@ Directory _getMacOSFrameworkPlatformDirectory(
 ) {
   final Directory xcframeworkDirectory = fileSystem
       .directory(engineDirectory)
-      .childDirectory(_artifactToFileName(Artifact.flutterMacOSXcframework, hostPlatform)!);
+      .childDirectory(Artifact.flutterMacOSXcframework.getFileName(hostPlatform));
 
   if (!xcframeworkDirectory.existsSync()) {
     throwToolExit(
       'No xcframework found at ${xcframeworkDirectory.path}. Try running "flutter precache --macos".',
     );
   }
+  // NOTE: If you modify this function, you should likely also update the equivalent implementation in
+  // packages/flutter_tools/templates/add_to_app/darwin/Tools/FlutterToolHelper/FlutterAssembleToolHelper.swift.tmpl
   final Directory? platformDirectory = xcframeworkDirectory
       .listSync()
       .whereType<Directory>()
@@ -1134,7 +1007,7 @@ String _getMacOSFrameworkPath(
     hostPlatform,
   );
   return platformDirectory
-      .childDirectory(_artifactToFileName(Artifact.flutterMacOSFramework, hostPlatform)!)
+      .childDirectory(Artifact.flutterMacOSFramework.getFileName(hostPlatform))
       .path;
 }
 
@@ -1151,7 +1024,7 @@ String _getMacOSFrameworkDsymPath(
   );
   return platformDirectory
       .childDirectory('dSYMs')
-      .childDirectory(_artifactToFileName(Artifact.flutterMacOSFrameworkDsym, hostPlatform)!)
+      .childDirectory(Artifact.flutterMacOSFrameworkDsym.getFileName(hostPlatform))
       .path;
 }
 
@@ -1162,7 +1035,7 @@ class CachedLocalEngineArtifacts implements Artifacts {
     required String engineOutPath,
     required FileSystem fileSystem,
     required Cache cache,
-    required ProcessManager processManager,
+    required this._processManager,
     required Platform platform,
     required OperatingSystemUtils operatingSystemUtils,
     Artifacts? parent,
@@ -1171,8 +1044,6 @@ class CachedLocalEngineArtifacts implements Artifacts {
          targetOutPath: engineOutPath,
          hostOutPath: _hostEngineOutPath,
        ),
-       _cache = cache,
-       _processManager = processManager,
        _platform = platform,
        _operatingSystemUtils = operatingSystemUtils,
        _backupCache =
@@ -1189,86 +1060,17 @@ class CachedLocalEngineArtifacts implements Artifacts {
 
   final String _hostEngineOutPath;
   final FileSystem _fileSystem;
-  final Cache _cache;
   final ProcessManager _processManager;
   final Platform _platform;
   final OperatingSystemUtils _operatingSystemUtils;
   final Artifacts _backupCache;
 
-  /// this list hostArtifact will execute by the backup engine ,because local engine arch not match .
-  final List<HostArtifact> hostArtifactList = [HostArtifact.impellerc];
-
-  bool isOhosLocalEngine() {
-    return _fileSystem.path.basename(localEngineInfo.targetOutPath).contains('ohos');
-  }
-
   @override
   FileSystemEntity getHostArtifact(HostArtifact artifact) {
-    if (isOhosLocalEngine() && hostArtifactList.contains(artifact)) {
-      return _backupCache.getHostArtifact(artifact);
-    }
     switch (artifact) {
-      case HostArtifact.flutterWebSdk:
-        final String path = _getFlutterWebSdkPath();
-        return _fileSystem.directory(path);
-      case HostArtifact.flutterWebLibrariesJson:
-        final String path = _fileSystem.path.join(
-          _getFlutterWebSdkPath(),
-          _hostArtifactToFileName(artifact, _platform),
-        );
-        return _fileSystem.file(path);
-      case HostArtifact.flutterJsDirectory:
-        final String path = _fileSystem.path.join(_getFlutterWebSdkPath(), 'flutter_js');
-        return _fileSystem.directory(path);
-      case HostArtifact.webPlatformKernelFolder:
-        final String path = _fileSystem.path.join(_getFlutterWebSdkPath(), 'kernel');
-        return _fileSystem.file(path);
-      case HostArtifact.webPlatformDDCKernelDill:
-      case HostArtifact.webPlatformDart2JSKernelDill:
-        final String path = _fileSystem.path.join(
-          _getFlutterWebSdkPath(),
-          'kernel',
-          _hostArtifactToFileName(artifact, _platform),
-        );
-        return _fileSystem.file(path);
-      case HostArtifact.webPrecompiledAmdCanvaskitSdk:
-      case HostArtifact.webPrecompiledAmdCanvaskitSdkSourcemaps:
-        final String path = _fileSystem.path.join(
-          _getFlutterWebSdkPath(),
-          'kernel',
-          'amd-canvaskit',
-          _hostArtifactToFileName(artifact, _platform),
-        );
-        return _fileSystem.file(path);
-      case HostArtifact.webPrecompiledDdcLibraryBundleCanvaskitSdk:
-      case HostArtifact.webPrecompiledDdcLibraryBundleCanvaskitSdkSourcemaps:
-        final String path = _fileSystem.path.join(
-          _getFlutterWebSdkPath(),
-          'kernel',
-          'ddcLibraryBundle-canvaskit',
-          _hostArtifactToFileName(artifact, _platform),
-        );
-        return _fileSystem.file(path);
-      case HostArtifact.idevicesyslog:
-      case HostArtifact.idevicescreenshot:
-        final String artifactFileName = _hostArtifactToFileName(artifact, _platform);
-        return _cache.getArtifactDirectory('libimobiledevice').childFile(artifactFileName);
-      case HostArtifact.skyEnginePath:
-        final Directory dartPackageDirectory = _cache.getCacheDir('pkg');
-        final String path = _fileSystem.path.join(
-          dartPackageDirectory.path,
-          _hostArtifactToFileName(artifact, _platform),
-        );
-        return _fileSystem.directory(path);
-      case HostArtifact.iosDeploy:
-        final String artifactFileName = _hostArtifactToFileName(artifact, _platform);
-        return _cache.getArtifactDirectory('ios-deploy').childFile(artifactFileName);
-      case HostArtifact.iproxy:
-        final String artifactFileName = _hostArtifactToFileName(artifact, _platform);
-        return _cache.getArtifactDirectory('libusbmuxd').childFile(artifactFileName);
       case HostArtifact.impellerc:
       case HostArtifact.libtessellator:
-        final String artifactFileName = _hostArtifactToFileName(artifact, _platform);
+        final String artifactFileName = artifact.getFileName(_platform);
         final File file = _fileSystem.file(
           _fileSystem.path.join(_hostEngineOutPath, artifactFileName),
         );
@@ -1276,6 +1078,22 @@ class CachedLocalEngineArtifacts implements Artifacts {
           return _backupCache.getHostArtifact(artifact);
         }
         return file;
+      case HostArtifact.flutterWebSdk:
+      case HostArtifact.flutterWebLibrariesJson:
+      case HostArtifact.flutterJsDirectory:
+      case HostArtifact.webPlatformKernelFolder:
+      case HostArtifact.webPlatformDDCKernelDill:
+      case HostArtifact.webPlatformDart2JSKernelDill:
+      case HostArtifact.webPrecompiledDDCStableSdk:
+      case HostArtifact.webPrecompiledDDCStableSdkSourcemaps:
+      case HostArtifact.webPrecompiledDDCCanarySdk:
+      case HostArtifact.webPrecompiledDDCCanarySdkSourcemaps:
+      case HostArtifact.idevicesyslog:
+      case HostArtifact.idevicescreenshot:
+      case HostArtifact.skyEnginePath:
+      case HostArtifact.iosDeploy:
+      case HostArtifact.iproxy:
+        return _backupCache.getHostArtifact(artifact);
     }
   }
 
@@ -1291,12 +1109,15 @@ class CachedLocalEngineArtifacts implements Artifacts {
     final isDirectoryArtifact = artifact == Artifact.flutterPatchedSdkPath;
     final String? artifactFileName = isDirectoryArtifact
         ? null
-        : _artifactToFileName(artifact, _platform, mode);
+        : artifact.getFileName(_platform, mode);
     switch (artifact) {
+      case Artifact.flutterEngineHar:
+        return _fileSystem.path.join(localEngineInfo.targetOutPath, artifactFileName);
       case Artifact.genSnapshot:
       case Artifact.genSnapshotArm64:
+      case Artifact.genSnapshotRiscv64:
       case Artifact.genSnapshotX64:
-        return _genSnapshotPath(artifact, platform);
+        return _genSnapshotPath(artifact);
       case Artifact.flutterTester:
         return _flutterTesterPath(platform!);
       case Artifact.isolateSnapshotData:
@@ -1312,10 +1133,9 @@ class CachedLocalEngineArtifacts implements Artifacts {
       case Artifact.icuData:
       case Artifact.flutterXcframework:
       case Artifact.flutterMacOSXcframework:
-      case Artifact.flutterEngineHar:
         return _fileSystem.path.join(localEngineInfo.targetOutPath, artifactFileName);
       case Artifact.platformKernelDill:
-        if (platform == TargetPlatform.fuchsia_x64 || platform == TargetPlatform.fuchsia_arm64) {
+        if (platform?.os == .fuchsia) {
           return _fileSystem.path.join(
             localEngineInfo.targetOutPath,
             'flutter_runner_patched_sdk',
@@ -1348,14 +1168,14 @@ class CachedLocalEngineArtifacts implements Artifacts {
         // what was specified in [mode] argument because local engine will
         // have only one flutter_patched_sdk in standard location, that
         // is happen to be what debug(non-release) mode is using.
-        if (platform == TargetPlatform.fuchsia_x64 || platform == TargetPlatform.fuchsia_arm64) {
+        if (platform?.os == .fuchsia) {
           return _fileSystem.path.join(localEngineInfo.targetOutPath, 'flutter_runner_patched_sdk');
         }
         return _getFlutterPatchedSdkPath(BuildMode.debug);
       case Artifact.skyEnginePath:
         return _fileSystem.path.join(_hostEngineOutPath, 'gen', 'dart-pkg', artifactFileName);
       case Artifact.fuchsiaKernelCompiler:
-        final String hostPlatform = getNameForHostPlatform(getCurrentHostPlatform());
+        final String hostPlatform = getCurrentHostPlatform().cliName;
         final modeName = mode!.isRelease ? 'release' : mode.toString();
         final dartBinaries = 'dart_binaries-$modeName-$hostPlatform';
         return _fileSystem.path.join(
@@ -1372,12 +1192,7 @@ class CachedLocalEngineArtifacts implements Artifacts {
           'flutter$jitOrAot${productOrNo}_runner-0.far',
         );
       case Artifact.fontSubset:
-        if (isOhosLocalEngine()) {
-          return _backupCache.getArtifactPath(artifact);
-        }
         return _fileSystem.path.join(_hostEngineOutPath, artifactFileName);
-      case Artifact.constFinder:
-        return _fileSystem.path.join(_hostEngineOutPath, 'gen', artifactFileName);
       case Artifact.linuxDesktopPath:
       case Artifact.linuxHeaders:
       case Artifact.windowsDesktopPath:
@@ -1415,8 +1230,8 @@ class CachedLocalEngineArtifacts implements Artifacts {
 
     // If we couldn't find a built dart sdk, let's look for a prebuilt one.
     final String prebuiltPath = _fileSystem.path.join(
-      _getFlutterPrebuiltsPath(),
-      _getPrebuiltTarget(),
+      _getFlutterPrebuiltsPath(_hostEngineOutPath, _fileSystem),
+      _getPrebuiltTarget(_platform, _operatingSystemUtils),
       'dart-sdk',
     );
     if (_fileSystem.isDirectorySync(prebuiltPath)) {
@@ -1428,58 +1243,17 @@ class CachedLocalEngineArtifacts implements Artifacts {
     );
   }
 
-  String _getFlutterPrebuiltsPath() {
-    final String engineSrcPath = _fileSystem.path.dirname(
-      _fileSystem.path.dirname(_hostEngineOutPath),
-    );
-    return _fileSystem.path.join(engineSrcPath, 'flutter', 'prebuilts');
-  }
-
-  String _getPrebuiltTarget() {
-    final TargetPlatform hostPlatform = _currentHostPlatform(_platform, _operatingSystemUtils);
-    switch (hostPlatform) {
-      case TargetPlatform.darwin:
-        return 'macos-x64';
-      case TargetPlatform.linux_arm64:
-        return 'linux-arm64';
-      case TargetPlatform.linux_x64:
-        return 'linux-x64';
-      case TargetPlatform.windows_x64:
-        return 'windows-x64';
-      case TargetPlatform.windows_arm64:
-        return 'windows-arm64';
-      case TargetPlatform.ios:
-      case TargetPlatform.android:
-      case TargetPlatform.android_arm:
-      case TargetPlatform.android_arm64:
-      case TargetPlatform.android_x64:
-      case TargetPlatform.fuchsia_arm64:
-      case TargetPlatform.fuchsia_x64:
-      case TargetPlatform.web_javascript:
-      case TargetPlatform.tester:
-      case TargetPlatform.ohos:
-      case TargetPlatform.ohos_arm:
-      case TargetPlatform.ohos_arm64:
-      case TargetPlatform.ohos_x64:
-        throwToolExit('Unsupported host platform: $hostPlatform');
-      case TargetPlatform.unsupported:
-        TargetPlatform.throwUnsupportedTarget();
-    }
-  }
-
-  String _getFlutterWebSdkPath() {
-    return _fileSystem.path.join(localEngineInfo.targetOutPath, 'flutter_web_sdk');
-  }
-
-  String _genSnapshotPath(Artifact artifact, TargetPlatform? platform) {
-    late List<String> clangDirs;
-    if (isOhosPlatform(platform)) {
-      // on ohos platform, clang_x64 has compatibility first
-      clangDirs = <String>['clang_x64', 'clang_arm64', '.', 'clang_x86', 'clang_i386'];
-    } else {
-      clangDirs = <String>['.', 'universal', 'clang_x64', 'clang_x86', 'clang_i386', 'clang_arm64'];
-    }
-    final String genSnapshotName = _artifactToFileName(artifact, _platform)!;
+  String _genSnapshotPath(Artifact artifact) {
+    const clangDirs = <String>[
+      '.',
+      'universal',
+      'clang_x64',
+      'clang_x86',
+      'clang_i386',
+      'clang_arm64',
+      'clang_riscv64',
+    ];
+    final String genSnapshotName = artifact.getFileName(_platform);
     for (final clangDir in clangDirs) {
       final String genSnapshotPath = _fileSystem.path.join(
         localEngineInfo.targetOutPath,
@@ -1494,17 +1268,10 @@ class CachedLocalEngineArtifacts implements Artifacts {
   }
 
   String _flutterTesterPath(TargetPlatform platform) {
-    if (_platform.isLinux) {
-      return _fileSystem.path.join(
-        localEngineInfo.targetOutPath,
-        _artifactToFileName(Artifact.flutterTester, _platform),
-      );
-    } else if (_platform.isMacOS) {
-      return _fileSystem.path.join(localEngineInfo.targetOutPath, 'flutter_tester');
-    } else if (_platform.isWindows) {
-      return _fileSystem.path.join(localEngineInfo.targetOutPath, 'flutter_tester.exe');
-    }
-    throw Exception('Unsupported platform $platform.');
+    return _fileSystem.path.join(
+      localEngineInfo.hostOutPath,
+      Artifact.flutterTester.getFileName(_platform),
+    );
   }
 
   @override
@@ -1513,16 +1280,12 @@ class CachedLocalEngineArtifacts implements Artifacts {
 
 class CachedLocalWebSdkArtifacts implements Artifacts {
   CachedLocalWebSdkArtifacts({
-    required Artifacts parent,
-    required String webSdkPath,
-    required FileSystem fileSystem,
-    required Platform platform,
-    required OperatingSystemUtils operatingSystemUtils,
-  }) : _parent = parent,
-       _webSdkPath = webSdkPath,
-       _fileSystem = fileSystem,
-       _platform = platform,
-       _operatingSystemUtils = operatingSystemUtils;
+    required this._parent,
+    required this._webSdkPath,
+    required this._fileSystem,
+    required this._platform,
+    required this._operatingSystemUtils,
+  });
 
   final Artifacts _parent;
   final String _webSdkPath;
@@ -1546,17 +1309,18 @@ class CachedLocalWebSdkArtifacts implements Artifacts {
           return _fileSystem.path.join(
             _getDartSdkPath(),
             'bin',
-            _artifactToFileName(artifact, _platform, mode),
+            artifact.getFileName(_platform, mode),
           );
         case Artifact.frontendServerSnapshotForEngineDartSdk:
           return _fileSystem.path.join(
             _getDartSdkPath(),
             'bin',
             'snapshots',
-            _artifactToFileName(artifact, _platform, mode),
+            artifact.getFileName(_platform, mode),
           );
         case Artifact.genSnapshot:
         case Artifact.genSnapshotArm64:
+        case Artifact.genSnapshotRiscv64:
         case Artifact.genSnapshotX64:
         case Artifact.flutterTester:
         case Artifact.flutterFramework:
@@ -1579,7 +1343,6 @@ class CachedLocalWebSdkArtifacts implements Artifacts {
         case Artifact.fuchsiaKernelCompiler:
         case Artifact.fuchsiaFlutterRunner:
         case Artifact.fontSubset:
-        case Artifact.constFinder:
         case Artifact.flutterToolsFileGenerators:
         case Artifact.flutterEngineHar:
           break;
@@ -1601,46 +1364,16 @@ class CachedLocalWebSdkArtifacts implements Artifacts {
   FileSystemEntity getHostArtifact(HostArtifact artifact) {
     switch (artifact) {
       case HostArtifact.flutterWebSdk:
-        final String path = _getFlutterWebSdkPath();
-        return _fileSystem.directory(path);
       case HostArtifact.flutterWebLibrariesJson:
-        final String path = _fileSystem.path.join(
-          _getFlutterWebSdkPath(),
-          _hostArtifactToFileName(artifact, _platform),
-        );
-        return _fileSystem.file(path);
       case HostArtifact.flutterJsDirectory:
-        final String path = _fileSystem.path.join(_getFlutterWebSdkPath(), 'flutter_js');
-        return _fileSystem.directory(path);
       case HostArtifact.webPlatformKernelFolder:
-        final String path = _fileSystem.path.join(_getFlutterWebSdkPath(), 'kernel');
-        return _fileSystem.file(path);
       case HostArtifact.webPlatformDDCKernelDill:
       case HostArtifact.webPlatformDart2JSKernelDill:
-        final String path = _fileSystem.path.join(
-          _getFlutterWebSdkPath(),
-          'kernel',
-          _hostArtifactToFileName(artifact, _platform),
-        );
-        return _fileSystem.file(path);
-      case HostArtifact.webPrecompiledAmdCanvaskitSdk:
-      case HostArtifact.webPrecompiledAmdCanvaskitSdkSourcemaps:
-        final String path = _fileSystem.path.join(
-          _getFlutterWebSdkPath(),
-          'kernel',
-          'amd-canvaskit',
-          _hostArtifactToFileName(artifact, _platform),
-        );
-        return _fileSystem.file(path);
-      case HostArtifact.webPrecompiledDdcLibraryBundleCanvaskitSdk:
-      case HostArtifact.webPrecompiledDdcLibraryBundleCanvaskitSdkSourcemaps:
-        final String path = _fileSystem.path.join(
-          _getFlutterWebSdkPath(),
-          'kernel',
-          'ddcLibraryBundle-canvaskit',
-          _hostArtifactToFileName(artifact, _platform),
-        );
-        return _fileSystem.file(path);
+      case HostArtifact.webPrecompiledDDCStableSdk:
+      case HostArtifact.webPrecompiledDDCStableSdkSourcemaps:
+      case HostArtifact.webPrecompiledDDCCanarySdk:
+      case HostArtifact.webPrecompiledDDCCanarySdkSourcemaps:
+        return _resolveWebArtifact(artifact, _getFlutterWebSdkPath(), _fileSystem, _platform);
       case HostArtifact.iosDeploy:
       case HostArtifact.idevicesyslog:
       case HostArtifact.idevicescreenshot:
@@ -1660,8 +1393,8 @@ class CachedLocalWebSdkArtifacts implements Artifacts {
 
     // If we couldn't find a built dart sdk, let's look for a prebuilt one.
     final String prebuiltPath = _fileSystem.path.join(
-      _getFlutterPrebuiltsPath(),
-      _getPrebuiltTarget(),
+      _getFlutterPrebuiltsPath(_webSdkPath, _fileSystem),
+      _getPrebuiltTarget(_platform, _operatingSystemUtils),
       'dart-sdk',
     );
     if (_fileSystem.isDirectorySync(prebuiltPath)) {
@@ -1669,43 +1402,6 @@ class CachedLocalWebSdkArtifacts implements Artifacts {
     }
 
     throwToolExit('Unable to find a prebuilt dart sdk at: "$prebuiltPath"');
-  }
-
-  String _getFlutterPrebuiltsPath() {
-    final String engineSrcPath = _fileSystem.path.dirname(_fileSystem.path.dirname(_webSdkPath));
-    return _fileSystem.path.join(engineSrcPath, 'flutter', 'prebuilts');
-  }
-
-  String _getPrebuiltTarget() {
-    final TargetPlatform hostPlatform = _currentHostPlatform(_platform, _operatingSystemUtils);
-    switch (hostPlatform) {
-      case TargetPlatform.darwin:
-        return 'macos-x64';
-      case TargetPlatform.linux_arm64:
-        return 'linux-arm64';
-      case TargetPlatform.linux_x64:
-        return 'linux-x64';
-      case TargetPlatform.windows_x64:
-        return 'windows-x64';
-      case TargetPlatform.windows_arm64:
-        return 'windows-arm64';
-      case TargetPlatform.ios:
-      case TargetPlatform.android:
-      case TargetPlatform.android_arm:
-      case TargetPlatform.android_arm64:
-      case TargetPlatform.android_x64:
-      case TargetPlatform.fuchsia_arm64:
-      case TargetPlatform.fuchsia_x64:
-      case TargetPlatform.web_javascript:
-      case TargetPlatform.tester:
-      case TargetPlatform.ohos:
-      case TargetPlatform.ohos_arm:
-      case TargetPlatform.ohos_arm64:
-      case TargetPlatform.ohos_x64:
-        throwToolExit('Unsupported host platform: $hostPlatform');
-      case TargetPlatform.unsupported:
-        TargetPlatform.throwUnsupportedTarget();
-    }
   }
 
   String _getFlutterWebSdkPath() {
@@ -1717,70 +1413,6 @@ class CachedLocalWebSdkArtifacts implements Artifacts {
 
   @override
   LocalEngineInfo? get localEngineInfo => _parent.localEngineInfo;
-}
-
-/// An implementation of [Artifacts] that provides individual overrides.
-///
-/// If an artifact is not provided, the lookup delegates to the parent.
-class OverrideArtifacts implements Artifacts {
-  /// Creates a new [OverrideArtifacts].
-  ///
-  /// [parent] must be provided.
-  OverrideArtifacts({
-    required this.parent,
-    this.frontendServer,
-    this.engineDartBinary,
-    this.platformKernelDill,
-    this.flutterPatchedSdk,
-  });
-
-  final Artifacts parent;
-  final File? frontendServer;
-  final File? engineDartBinary;
-  final File? platformKernelDill;
-  final File? flutterPatchedSdk;
-
-  @override
-  LocalEngineInfo? get localEngineInfo => parent.localEngineInfo;
-
-  @override
-  String getArtifactPath(
-    Artifact artifact, {
-    TargetPlatform? platform,
-    BuildMode? mode,
-    EnvironmentType? environmentType,
-  }) {
-    if (artifact == Artifact.engineDartBinary && engineDartBinary != null) {
-      return engineDartBinary!.path;
-    }
-    if (artifact == Artifact.frontendServerSnapshotForEngineDartSdk && frontendServer != null) {
-      return frontendServer!.path;
-    }
-    if (artifact == Artifact.platformKernelDill && platformKernelDill != null) {
-      return platformKernelDill!.path;
-    }
-    if (artifact == Artifact.flutterPatchedSdkPath && flutterPatchedSdk != null) {
-      return flutterPatchedSdk!.path;
-    }
-    return parent.getArtifactPath(
-      artifact,
-      platform: platform,
-      mode: mode,
-      environmentType: environmentType,
-    );
-  }
-
-  @override
-  String getEngineType(TargetPlatform platform, [BuildMode? mode]) =>
-      parent.getEngineType(platform, mode);
-
-  @override
-  bool get usesLocalArtifacts => parent.usesLocalArtifacts;
-
-  @override
-  FileSystemEntity getHostArtifact(HostArtifact artifact) {
-    return parent.getHostArtifact(artifact);
-  }
 }
 
 /// Locate the Dart SDK.
@@ -1865,4 +1497,84 @@ String _getFileGeneratorsPath() {
     'web',
     'file_generators',
   );
+}
+
+FileSystemEntity _resolveWebArtifact(
+  HostArtifact artifact,
+  String webSdkPath,
+  FileSystem fileSystem,
+  Platform platform,
+) {
+  switch (artifact) {
+    case HostArtifact.flutterWebSdk:
+      return fileSystem.directory(webSdkPath);
+    case HostArtifact.flutterWebLibrariesJson:
+      return fileSystem.file(fileSystem.path.join(webSdkPath, artifact.getFileName(platform)));
+    case HostArtifact.flutterJsDirectory:
+      return fileSystem.directory(fileSystem.path.join(webSdkPath, artifact.getFileName(platform)));
+    case HostArtifact.webPlatformKernelFolder:
+      return fileSystem.file(fileSystem.path.join(webSdkPath, artifact.getFileName(platform)));
+    case HostArtifact.webPlatformDDCKernelDill:
+    case HostArtifact.webPlatformDart2JSKernelDill:
+      return fileSystem.file(
+        fileSystem.path.join(webSdkPath, 'kernel', artifact.getFileName(platform)),
+      );
+    case HostArtifact.webPrecompiledDDCStableSdk:
+    case HostArtifact.webPrecompiledDDCStableSdkSourcemaps:
+      return fileSystem.file(
+        fileSystem.path.join(webSdkPath, 'kernel', 'ddc', 'stable', artifact.getFileName(platform)),
+      );
+    case HostArtifact.webPrecompiledDDCCanarySdk:
+    case HostArtifact.webPrecompiledDDCCanarySdkSourcemaps:
+      return fileSystem.file(
+        fileSystem.path.join(webSdkPath, 'kernel', 'ddc', 'canary', artifact.getFileName(platform)),
+      );
+    case HostArtifact.iosDeploy:
+    case HostArtifact.idevicesyslog:
+    case HostArtifact.idevicescreenshot:
+    case HostArtifact.iproxy:
+    case HostArtifact.skyEnginePath:
+    case HostArtifact.impellerc:
+    case HostArtifact.libtessellator:
+      throw ArgumentError('Not a web artifact: $artifact');
+  }
+}
+
+String _getFlutterPrebuiltsPath(String baseOutPath, FileSystem fileSystem) {
+  final String engineSrcPath = fileSystem.path.dirname(fileSystem.path.dirname(baseOutPath));
+  return fileSystem.path.join(engineSrcPath, 'flutter', 'prebuilts');
+}
+
+String _getPrebuiltTarget(Platform platform, OperatingSystemUtils operatingSystemUtils) {
+  final TargetPlatform hostPlatform = _currentHostPlatform(platform, operatingSystemUtils);
+  switch (hostPlatform) {
+    case TargetPlatform.darwin:
+      return 'macos-x64';
+    case TargetPlatform.linux_riscv64:
+      return 'linux-riscv64';
+    case TargetPlatform.linux_arm64:
+      return 'linux-arm64';
+    case TargetPlatform.linux_x64:
+      return 'linux-x64';
+    case TargetPlatform.windows_x64:
+      return 'windows-x64';
+    case TargetPlatform.windows_arm64:
+      return 'windows-arm64';
+    case TargetPlatform.ios:
+    case TargetPlatform.android:
+    case TargetPlatform.android_arm:
+    case TargetPlatform.android_arm64:
+    case TargetPlatform.android_x64:
+    case TargetPlatform.ohos:
+    case TargetPlatform.ohos_arm:
+    case TargetPlatform.ohos_arm64:
+    case TargetPlatform.ohos_x64:
+    case TargetPlatform.fuchsia_arm64:
+    case TargetPlatform.fuchsia_x64:
+    case TargetPlatform.web_javascript:
+    case TargetPlatform.tester:
+      throwToolExit('Unsupported host platform: $hostPlatform');
+    case TargetPlatform.unsupported:
+      TargetPlatform.throwUnsupportedTarget();
+  }
 }

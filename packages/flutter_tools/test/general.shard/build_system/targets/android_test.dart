@@ -158,7 +158,7 @@ void main() {
     expect(fileSystem.file(fileSystem.path.join('out', 'app.so')).existsSync(), true);
   });
 
-  testUsingContext('AndroidAot can build provided target platform', () async {
+  testWithoutContext('AndroidAot can build provided target platform', () async {
     processManager = FakeProcessManager.empty();
     final environment = Environment.test(
       fileSystem.currentDirectory,
@@ -180,7 +180,6 @@ void main() {
           '--deterministic',
           '--snapshot_kind=app-aot-elf',
           '--elf=${environment.buildDir.childDirectory('arm64-v8a').childFile('app.so').path}',
-          '--strip',
           environment.buildDir.childFile('app.dill').path,
         ],
       ),
@@ -195,7 +194,7 @@ void main() {
     expect(processManager, hasNoRemainingExpectations);
   });
 
-  testUsingContext('AndroidAot provide code size information.', () async {
+  testWithoutContext('AndroidAot provide code size information.', () async {
     processManager = FakeProcessManager.empty();
     final environment = Environment.test(
       fileSystem.currentDirectory,
@@ -219,7 +218,6 @@ void main() {
           '--trace-precompiler-to=code_size_1/trace.arm64-v8a.json',
           '--snapshot_kind=app-aot-elf',
           '--elf=${environment.buildDir.childDirectory('arm64-v8a').childFile('app.so').path}',
-          '--strip',
           environment.buildDir.childFile('app.dill').path,
         ],
       ),
@@ -234,7 +232,7 @@ void main() {
     expect(processManager, hasNoRemainingExpectations);
   });
 
-  testUsingContext('kExtraGenSnapshotOptions passes values to gen_snapshot', () async {
+  testWithoutContext('kExtraGenSnapshotOptions passes values to gen_snapshot', () async {
     processManager = FakeProcessManager.empty();
     final environment = Environment.test(
       fileSystem.currentDirectory,
@@ -263,7 +261,6 @@ void main() {
           'baz=2',
           '--snapshot_kind=app-aot-elf',
           '--elf=${environment.buildDir.childDirectory('arm64-v8a').childFile('app.so').path}',
-          '--strip',
           environment.buildDir.childFile('app.dill').path,
         ],
       ),
@@ -276,7 +273,7 @@ void main() {
   });
 
   testUsingContext(
-    '--no-strip in kExtraGenSnapshotOptions suppresses --strip gen_snapshot flag',
+    '--strip in kExtraGenSnapshotOptions provides --strip gen_snapshot flag',
     () async {
       processManager = FakeProcessManager.empty();
       final environment = Environment.test(
@@ -284,7 +281,7 @@ void main() {
         outputDir: fileSystem.directory('out')..createSync(),
         defines: <String, String>{
           kBuildMode: 'release',
-          kExtraGenSnapshotOptions: 'foo,--no-strip,bar',
+          kExtraGenSnapshotOptions: 'foo,--strip,bar',
           kTargetPlatform: 'android-arm',
         },
         processManager: processManager,
@@ -302,6 +299,7 @@ void main() {
             ),
             '--deterministic',
             'foo',
+            '--strip',
             'bar',
             '--snapshot_kind=app-aot-elf',
             '--elf=${environment.buildDir.childDirectory('arm64-v8a').childFile('app.so').path}',

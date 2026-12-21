@@ -13,6 +13,7 @@ import 'package:flutter_tools/src/base/platform.dart';
 import 'package:flutter_tools/src/build_info.dart';
 import 'package:flutter_tools/src/build_system/build_system.dart';
 import 'package:flutter_tools/src/build_system/targets/native_assets.dart';
+import 'package:flutter_tools/src/features.dart';
 import 'package:flutter_tools/src/globals.dart' as globals;
 import 'package:flutter_tools/src/isolated/native_assets/dart_hook_result.dart';
 import 'package:flutter_tools/src/isolated/native_assets/macos/native_assets_host.dart'
@@ -22,6 +23,7 @@ import 'package:hooks/hooks.dart';
 
 import '../../../src/common.dart';
 import '../../../src/context.dart';
+import '../../../src/fakes.dart';
 import '../fake_native_assets_build_runner.dart';
 
 void main() {
@@ -78,10 +80,13 @@ void main() {
       testUsingContext(
         'build with assets $buildMode$testName',
         overrides: <Type, Generator>{
+          FeatureFlags: () =>
+              TestFeatureFlags(isNativeAssetsEnabled: true, isDartDataAssetsEnabled: true),
           ProcessManager: () => FakeProcessManager.list(<FakeCommand>[
             if (flutterTester) ...<FakeCommand>[
               FakeCommand(
                 command: <Pattern>[
+                  'xcrun',
                   'lipo',
                   '-create',
                   '-output',
@@ -89,8 +94,17 @@ void main() {
                   '${isArm64 ? 'arm64' : 'x64'}/libbar.dylib',
                 ],
               ),
+              if (buildMode == BuildMode.release) ...<FakeCommand>[
+                FakeCommand(
+                  command: <Pattern>['xcrun', 'dsymutil', dylibPathBar, '-o', '$signPathBar.dSYM'],
+                  onRun: (_) {
+                    fileSystem.directory('$signPathBar.dSYM').createSync(recursive: true);
+                  },
+                ),
+                FakeCommand(command: <Pattern>['xcrun', 'strip', '-x', '-S', dylibPathBar]),
+              ],
               FakeCommand(
-                command: <Pattern>['otool', '-D', dylibPathBar],
+                command: <Pattern>['xcrun', 'otool', '-D', dylibPathBar],
                 stdout: <String>[
                   '$dylibPathBar (architecture x86_64):',
                   '@rpath/libbar.dylib',
@@ -100,6 +114,7 @@ void main() {
               ),
               FakeCommand(
                 command: <Pattern>[
+                  'xcrun',
                   'lipo',
                   '-create',
                   '-output',
@@ -107,8 +122,17 @@ void main() {
                   '${isArm64 ? 'arm64' : 'x64'}/libbuz.dylib',
                 ],
               ),
+              if (buildMode == BuildMode.release) ...<FakeCommand>[
+                FakeCommand(
+                  command: <Pattern>['xcrun', 'dsymutil', dylibPathBuz, '-o', '$signPathBuz.dSYM'],
+                  onRun: (_) {
+                    fileSystem.directory('$signPathBuz.dSYM').createSync(recursive: true);
+                  },
+                ),
+                FakeCommand(command: <Pattern>['xcrun', 'strip', '-x', '-S', dylibPathBuz]),
+              ],
               FakeCommand(
-                command: <Pattern>['otool', '-D', dylibPathBuz],
+                command: <Pattern>['xcrun', 'otool', '-D', dylibPathBuz],
                 stdout: <String>[
                   '$dylibPathBuz (architecture ${isArm64 ? 'arm64' : 'x86_64'}):',
                   '@rpath/libbuz.dylib',
@@ -116,6 +140,7 @@ void main() {
               ),
               FakeCommand(
                 command: <Pattern>[
+                  'xcrun',
                   'install_name_tool',
                   '-id',
                   dylibPathBar,
@@ -130,6 +155,7 @@ void main() {
               ),
               FakeCommand(
                 command: <Pattern>[
+                  'xcrun',
                   'codesign',
                   '--force',
                   '--sign',
@@ -140,6 +166,7 @@ void main() {
               ),
               FakeCommand(
                 command: <Pattern>[
+                  'xcrun',
                   'install_name_tool',
                   '-id',
                   dylibPathBuz,
@@ -154,6 +181,7 @@ void main() {
               ),
               FakeCommand(
                 command: <Pattern>[
+                  'xcrun',
                   'codesign',
                   '--force',
                   '--sign',
@@ -165,6 +193,7 @@ void main() {
             ] else ...<FakeCommand>[
               FakeCommand(
                 command: <Pattern>[
+                  'xcrun',
                   'lipo',
                   '-create',
                   '-output',
@@ -173,8 +202,17 @@ void main() {
                   'x64/libbar.dylib',
                 ],
               ),
+              if (buildMode == BuildMode.release) ...<FakeCommand>[
+                FakeCommand(
+                  command: <Pattern>['xcrun', 'dsymutil', dylibPathBar, '-o', '$signPathBar.dSYM'],
+                  onRun: (_) {
+                    fileSystem.directory('$signPathBar.dSYM').createSync(recursive: true);
+                  },
+                ),
+                FakeCommand(command: <Pattern>['xcrun', 'strip', '-x', '-S', dylibPathBar]),
+              ],
               FakeCommand(
-                command: <Pattern>['otool', '-D', dylibPathBar],
+                command: <Pattern>['xcrun', 'otool', '-D', dylibPathBar],
                 stdout: <String>[
                   '$dylibPathBar (architecture x86_64):',
                   '@rpath/libbar.dylib',
@@ -184,6 +222,7 @@ void main() {
               ),
               FakeCommand(
                 command: <Pattern>[
+                  'xcrun',
                   'lipo',
                   '-create',
                   '-output',
@@ -192,8 +231,17 @@ void main() {
                   'x64/libbuz.dylib',
                 ],
               ),
+              if (buildMode == BuildMode.release) ...<FakeCommand>[
+                FakeCommand(
+                  command: <Pattern>['xcrun', 'dsymutil', dylibPathBuz, '-o', '$signPathBuz.dSYM'],
+                  onRun: (_) {
+                    fileSystem.directory('$signPathBuz.dSYM').createSync(recursive: true);
+                  },
+                ),
+                FakeCommand(command: <Pattern>['xcrun', 'strip', '-x', '-S', dylibPathBuz]),
+              ],
               FakeCommand(
-                command: <Pattern>['otool', '-D', dylibPathBuz],
+                command: <Pattern>['xcrun', 'otool', '-D', dylibPathBuz],
                 stdout: <String>[
                   '$dylibPathBuz (architecture x86_64):',
                   '@rpath/libbuz.dylib',
@@ -203,6 +251,7 @@ void main() {
               ),
               FakeCommand(
                 command: <Pattern>[
+                  'xcrun',
                   'install_name_tool',
                   '-id',
                   '@rpath/bar.framework/bar',
@@ -217,6 +266,7 @@ void main() {
               ),
               FakeCommand(
                 command: <Pattern>[
+                  'xcrun',
                   'install_name_tool',
                   '-id',
                   '@rpath/buz.framework/buz',
@@ -296,6 +346,11 @@ void main() {
             projectUri: projectUri,
             fileSystem: fileSystem,
             buildRunner: buildRunner,
+            buildCodeAssets: BuildCodeAssetsOptions(
+              appBuildDirectory: fileSystem.directory(projectUri),
+            ),
+            buildDataAssets: true,
+            recordedUsesFile: null,
           );
           final Uri nativeAssetsFileUri = flutterTester
               ? projectUri.resolve(
@@ -310,6 +365,7 @@ void main() {
             projectUri: projectUri,
             fileSystem: fileSystem,
             nativeAssetsFileUri: nativeAssetsFileUri,
+            targetUri: projectUri.resolve('${getBuildDirectory()}/native_assets/macos/'),
           );
           final expectedArchsBeingBuilt = flutterTester
               ? (isArm64 ? 'macos_arm64' : 'macos_x64')
@@ -317,8 +373,12 @@ void main() {
           expect(
             (globals.logger as BufferLogger).traceText,
             stringContainsInOrder(<String>[
-              'Building native assets for $expectedArchsBeingBuilt.',
-              'Building native assets for $expectedArchsBeingBuilt done.',
+              'Running build hooks for $expectedArchsBeingBuilt.',
+              'Running build hooks for $expectedArchsBeingBuilt done.',
+              if (buildMode == BuildMode.release) ...<String>[
+                'Running link hooks for $expectedArchsBeingBuilt.',
+                'Running link hooks for $expectedArchsBeingBuilt done.',
+              ],
             ]),
           );
           final String nativeAssetsFileContent = await fileSystem
@@ -332,8 +392,9 @@ void main() {
                 // Tests run on host system, so the have the full path on the system.
                 projectUri.resolve('build/native_assets/macos/libbar.dylib').toFilePath()
               else
-                // Apps are a bundle with the dylibs on their dlopen path.
-                'bar.framework/bar',
+                // Apps are a bundle, and the dylibs are opened by the install
+                // name of the framework they are bundled in.
+                '@rpath/bar.framework/bar',
             ]),
           );
           expect(
@@ -344,8 +405,9 @@ void main() {
                 // Tests run on host system, so the have the full path on the system.
                 projectUri.resolve('build/native_assets/macos/libbuz.dylib').toFilePath()
               else
-                // Apps are a bundle with the dylibs on their dlopen path.
-                'buz.framework/buz',
+                // Apps are a bundle, and the dylibs are opened by the install
+                // name of the framework they are bundled in.
+                '@rpath/buz.framework/buz',
             ]),
           );
           // Multi arch.

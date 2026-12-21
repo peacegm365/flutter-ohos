@@ -50,7 +50,11 @@ import 'text_field.dart';
 const String kFlutterSemanticNodePrefix = 'flt-semantic-node-';
 
 class EngineAccessibilityFeatures implements ui.AccessibilityFeatures {
-  const EngineAccessibilityFeatures(this._index);
+  const EngineAccessibilityFeatures._(this._index);
+
+  static const EngineAccessibilityFeatures defaultFeatures = EngineAccessibilityFeatures._(
+    _kDefaultIndex,
+  );
 
   static const int _kAccessibleNavigation = 1 << 0;
   static const int _kInvertColorsIndex = 1 << 1;
@@ -59,7 +63,13 @@ class EngineAccessibilityFeatures implements ui.AccessibilityFeatures {
   static const int _kReduceMotionIndex = 1 << 4;
   static const int _kHighContrastIndex = 1 << 5;
   static const int _kOnOffSwitchLabelsIndex = 1 << 6;
-  static const int _kNoAnnounceIndex = 1 << 7;
+  static const int _kSupportsAnnounceIndex = 1 << 7;
+  static const int _kAutoPlayAnimatedImagesIndex = 1 << 8;
+  static const int _kAutoPlayVideosIndex = 1 << 9;
+  static const int _kDeterministicCursorIndex = 1 << 10;
+
+  static const int _kDefaultIndex =
+      _kSupportsAnnounceIndex | _kAutoPlayAnimatedImagesIndex | _kAutoPlayVideosIndex;
 
   // A bitfield which represents each enabled feature.
   final int _index;
@@ -78,10 +88,14 @@ class EngineAccessibilityFeatures implements ui.AccessibilityFeatures {
   bool get highContrast => _kHighContrastIndex & _index != 0;
   @override
   bool get onOffSwitchLabels => _kOnOffSwitchLabelsIndex & _index != 0;
-  // This index check is inverted (== 0 vs != 0); far more platforms support
-  // announce than discourage it.
   @override
-  bool get supportsAnnounce => _kNoAnnounceIndex & _index == 0;
+  bool get supportsAnnounce => _kSupportsAnnounceIndex & _index != 0;
+  @override
+  bool get autoPlayAnimatedImages => _kAutoPlayAnimatedImagesIndex & _index != 0;
+  @override
+  bool get autoPlayVideos => _kAutoPlayVideosIndex & _index != 0;
+  @override
+  bool get deterministicCursor => _kDeterministicCursorIndex & _index != 0;
 
   @override
   String toString() {
@@ -110,6 +124,15 @@ class EngineAccessibilityFeatures implements ui.AccessibilityFeatures {
     if (supportsAnnounce) {
       features.add('supportsAnnounce');
     }
+    if (autoPlayAnimatedImages) {
+      features.add('autoPlayAnimatedImages');
+    }
+    if (autoPlayVideos) {
+      features.add('autoPlayVideos');
+    }
+    if (deterministicCursor) {
+      features.add('deterministicCursor');
+    }
     return 'AccessibilityFeatures$features';
   }
 
@@ -133,26 +156,54 @@ class EngineAccessibilityFeatures implements ui.AccessibilityFeatures {
     bool? highContrast,
     bool? onOffSwitchLabels,
     bool? supportsAnnounce,
+    bool? autoPlayAnimatedImages,
+    bool? autoPlayVideos,
+    bool? deterministicCursor,
   }) {
-    final builder = EngineAccessibilityFeaturesBuilder(0);
+    final builder = EngineAccessibilityFeaturesBuilder(_index);
 
-    builder.accessibleNavigation = accessibleNavigation ?? this.accessibleNavigation;
-    builder.invertColors = invertColors ?? this.invertColors;
-    builder.disableAnimations = disableAnimations ?? this.disableAnimations;
-    builder.boldText = boldText ?? this.boldText;
-    builder.reduceMotion = reduceMotion ?? this.reduceMotion;
-    builder.highContrast = highContrast ?? this.highContrast;
-    builder.onOffSwitchLabels = onOffSwitchLabels ?? this.onOffSwitchLabels;
-    builder.supportsAnnounce = supportsAnnounce ?? this.supportsAnnounce;
+    if (accessibleNavigation != null) {
+      builder.accessibleNavigation = accessibleNavigation;
+    }
+    if (invertColors != null) {
+      builder.invertColors = invertColors;
+    }
+    if (disableAnimations != null) {
+      builder.disableAnimations = disableAnimations;
+    }
+    if (boldText != null) {
+      builder.boldText = boldText;
+    }
+    if (reduceMotion != null) {
+      builder.reduceMotion = reduceMotion;
+    }
+    if (highContrast != null) {
+      builder.highContrast = highContrast;
+    }
+    if (onOffSwitchLabels != null) {
+      builder.onOffSwitchLabels = onOffSwitchLabels;
+    }
+    if (supportsAnnounce != null) {
+      builder.supportsAnnounce = supportsAnnounce;
+    }
+    if (autoPlayAnimatedImages != null) {
+      builder.autoPlayAnimatedImages = autoPlayAnimatedImages;
+    }
+    if (autoPlayVideos != null) {
+      builder.autoPlayVideos = autoPlayVideos;
+    }
+    if (deterministicCursor != null) {
+      builder.deterministicCursor = deterministicCursor;
+    }
 
     return builder.build();
   }
 }
 
 class EngineAccessibilityFeaturesBuilder {
-  EngineAccessibilityFeaturesBuilder(this._index);
+  EngineAccessibilityFeaturesBuilder([this._index = EngineAccessibilityFeatures._kDefaultIndex]);
 
-  int _index = 0;
+  int _index;
 
   bool get accessibleNavigation => EngineAccessibilityFeatures._kAccessibleNavigation & _index != 0;
   bool get invertColors => EngineAccessibilityFeatures._kInvertColorsIndex & _index != 0;
@@ -161,9 +212,12 @@ class EngineAccessibilityFeaturesBuilder {
   bool get reduceMotion => EngineAccessibilityFeatures._kReduceMotionIndex & _index != 0;
   bool get highContrast => EngineAccessibilityFeatures._kHighContrastIndex & _index != 0;
   bool get onOffSwitchLabels => EngineAccessibilityFeatures._kOnOffSwitchLabelsIndex & _index != 0;
-  // This index check is inverted (== 0 vs != 0); far more platforms support
-  // announce than discourage it.
-  bool get supportsAnnounce => EngineAccessibilityFeatures._kNoAnnounceIndex & _index == 0;
+  bool get supportsAnnounce => EngineAccessibilityFeatures._kSupportsAnnounceIndex & _index != 0;
+  bool get autoPlayAnimatedImages =>
+      EngineAccessibilityFeatures._kAutoPlayAnimatedImagesIndex & _index != 0;
+  bool get autoPlayVideos => EngineAccessibilityFeatures._kAutoPlayVideosIndex & _index != 0;
+  bool get deterministicCursor =>
+      EngineAccessibilityFeatures._kDeterministicCursorIndex & _index != 0;
 
   set accessibleNavigation(bool value) {
     const int accessibleNavigation = EngineAccessibilityFeatures._kAccessibleNavigation;
@@ -200,17 +254,29 @@ class EngineAccessibilityFeaturesBuilder {
     _index = value ? _index | onOffSwitchLabels : _index & ~onOffSwitchLabels;
   }
 
-  // This setter uses an inverted check (!value instead of value) to set the noAnnounce
-  // field in EngineAccessibilityFeatures since far more platforms support announce
-  // than not.
   set supportsAnnounce(bool value) {
-    const int noAnnounce = EngineAccessibilityFeatures._kNoAnnounceIndex;
-    _index = !value ? _index | noAnnounce : _index & ~noAnnounce;
+    const int supportsAnnounce = EngineAccessibilityFeatures._kSupportsAnnounceIndex;
+    _index = value ? _index | supportsAnnounce : _index & ~supportsAnnounce;
+  }
+
+  set autoPlayAnimatedImages(bool value) {
+    const int autoPlayAnimatedImages = EngineAccessibilityFeatures._kAutoPlayAnimatedImagesIndex;
+    _index = value ? _index | autoPlayAnimatedImages : _index & ~autoPlayAnimatedImages;
+  }
+
+  set autoPlayVideos(bool value) {
+    const int autoPlayVideos = EngineAccessibilityFeatures._kAutoPlayVideosIndex;
+    _index = value ? _index | autoPlayVideos : _index & ~autoPlayVideos;
+  }
+
+  set deterministicCursor(bool value) {
+    const int deterministicCursor = EngineAccessibilityFeatures._kDeterministicCursorIndex;
+    _index = value ? _index | deterministicCursor : _index & ~deterministicCursor;
   }
 
   /// Creates and returns an instance of EngineAccessibilityFeatures based on the value of _index
   EngineAccessibilityFeatures build() {
-    return EngineAccessibilityFeatures(_index);
+    return EngineAccessibilityFeatures._(_index);
   }
 }
 
@@ -261,7 +327,7 @@ class SemanticsNodeUpdate {
     required this.increasedValueAttributes,
     required this.decreasedValue,
     required this.decreasedValueAttributes,
-    this.tooltip,
+    required this.tooltip,
     this.textDirection,
     required this.transform,
     required this.hitTestTransform,
@@ -311,7 +377,7 @@ class SemanticsNodeUpdate {
   final int scrollIndex;
 
   /// See [ui.SemanticsUpdateBuilder.updateNode].
-  final int? traversalParent;
+  final int traversalParent;
 
   /// See [ui.SemanticsUpdateBuilder.updateNode].
   final double scrollPosition;
@@ -359,7 +425,7 @@ class SemanticsNodeUpdate {
   final List<ui.StringAttribute> decreasedValueAttributes;
 
   /// See [ui.SemanticsUpdateBuilder.updateNode].
-  final String? tooltip;
+  final String tooltip;
 
   /// See [ui.SemanticsUpdateBuilder.updateNode].
   final ui.TextDirection? textDirection;
@@ -518,7 +584,7 @@ enum EngineSemanticsRole {
   /// A graphic object that spins to indicate the application is busy.
   loadingSpinner,
 
-  /// A role used when a more specific role cannot be assigend to
+  /// A role used when a more specific role cannot be assigned to
   /// a [SemanticsObject].
   ///
   /// Provides a label or a value.
@@ -552,13 +618,16 @@ enum EngineSemanticsRole {
   /// A region of a web page that contains navigation links.
   navigation,
 
-  /// A section of content sufficiently important but cannot be descrived by one
+  /// A section of content sufficiently important but cannot be described by one
   /// of the other landmark roles, such as main, contentinfo, complementary, or
   /// navigation.
   region,
 
   /// An area that represents a form.
   form,
+
+  /// A graphic object that can be incremented or decremented as a slider.
+  slider,
 }
 
 /// Responsible for setting the `role` ARIA attribute, for attaching
@@ -588,7 +657,7 @@ abstract class SemanticRole {
   ///
   /// Use this constructor for highly specialized cases where
   /// [SemanticRole.withBasics] does not work, for example when the default focus
-  /// management intereferes with the widget's functionality.
+  /// management interferes with the widget's functionality.
   SemanticRole.blank(this.kind, this.semanticsObject) {
     element = _initElement(createElement(), semanticsObject);
   }
@@ -606,8 +675,10 @@ abstract class SemanticRole {
 
   /// Whether this role accepts pointer events.
   ///
-  /// This boolean decides whether to set the `pointer-events` CSS property to
-  /// `all` or to `none` on the semantics [element].
+  /// When `true`, the `pointer-events` CSS property is set to `all` on the
+  /// semantics [element]. When `false`, it is either `none` or `auto`
+  /// depending on [ui.SemanticsHitTestBehavior] and whether the node has
+  /// children. See the pointer-events assignment in `_updateSemantics`.
   ///
   /// The behavior is determined by [ui.SemanticsHitTestBehavior]:
   /// - `opaque`: Accepts pointer events (blocks elements behind)
@@ -789,12 +860,7 @@ abstract class SemanticRole {
 
   /// Adds the [Selectable] behavior, if the node is selectable but not checkable.
   void addSelectableBehavior() {
-    // Do not use the [Selectable] behavior on checkables. Checkables use
-    // special ARIA roles and `aria-checked`. Adding `aria-selected` in addition
-    // to `aria-checked` would be confusing.
-    if (semanticsObject.isSelectable && !semanticsObject.isCheckable) {
-      addSemanticBehavior(Selectable(semanticsObject, this));
-    }
+    addSemanticBehavior(Selectable(semanticsObject, this));
   }
 
   void addExpandableBehavior() {
@@ -830,6 +896,12 @@ abstract class SemanticRole {
   /// the object.
   @mustCallSuper
   void update() {
+    if (semanticsObject.isAccessibilityFocusBlocked && !semanticsObject.hasChildren) {
+      setAttribute('aria-hidden', 'true');
+    } else {
+      removeAttribute('aria-hidden');
+    }
+
     if (semanticsObject.isValidationResultDirty) {
       updateValidationResult();
     }
@@ -900,7 +972,7 @@ abstract class SemanticRole {
     // Set up aria-owns relationship for traversal order.
     if (semanticsObject.traversalParent != -1) {
       final SemanticsObject? parent =
-          semanticsObject.owner._semanticsTree[semanticsObject.traversalParent!];
+          semanticsObject.owner._semanticsTree[semanticsObject.traversalParent];
       if (parent != null && parent.semanticRole != null) {
         final List<String> children = parent.element.getAttribute('aria-owns')?.split(' ') ?? [];
         children.add(getIdAttribute(semanticsObject.id));
@@ -908,10 +980,9 @@ abstract class SemanticRole {
       }
     }
     // Clean up aria-owns relationship.
-    else if (semanticsObject._previousTraversalParent != null &&
-        semanticsObject._previousTraversalParent != -1) {
+    else if (semanticsObject._previousTraversalParent != -1) {
       final SemanticsObject? parent =
-          semanticsObject.owner._semanticsTree[semanticsObject._previousTraversalParent!];
+          semanticsObject.owner._semanticsTree[semanticsObject._previousTraversalParent];
       if (parent != null) {
         final List<String>? children = parent.element.getAttribute('aria-owns')?.split(' ');
         if (children != null) {
@@ -960,12 +1031,26 @@ abstract class SemanticRole {
   bool get isDisposed => _isDisposed;
   bool _isDisposed = false;
 
+  /// Whether any ancestor of [semanticsObject] has the [EngineSemanticsRole.menu]
+  /// or [EngineSemanticsRole.menuBar] role.
+  bool get hasMenuAncestor {
+    SemanticsObject? current = semanticsObject.parent;
+    while (current != null) {
+      final EngineSemanticsRole? kind = current.semanticRole?.kind;
+      if (kind == EngineSemanticsRole.menu || kind == EngineSemanticsRole.menuBar) {
+        return true;
+      }
+      current = current.parent;
+    }
+    return false;
+  }
+
   /// Called when [semanticsObject] is removed, or when it changes its role such
   /// that this role is no longer relevant.
   ///
   /// This method is expected to remove role-specific functionality from the
   /// DOM. In particular, this method is the appropriate place to call
-  /// [EngineSemanticsOwner.removeGestureModeListener] if this role reponds to
+  /// [EngineSemanticsOwner.removeGestureModeListener] if this role responds to
   /// gesture mode changes.
   @mustCallSuper
   void dispose() {
@@ -1007,19 +1092,37 @@ final class GenericRole extends SemanticRole {
     // tappable. For example, the dismiss barrier of a pop-up menu is a tappable
     // ancestor of the menu itself, while the menu may contain tappable
     // children.
-    if (semanticsObject.isTappable) {
-      addTappable();
-    }
+    addTappable();
   }
 
   @override
   void update() {
+    if (semanticsObject.isAccessibilityFocusBlocked) {
+      if (semanticsObject.hasChildren) {
+        setAriaRole('none');
+      } else {
+        removeAttribute('role');
+      }
+      super.update();
+      return;
+    }
+
     if (!semanticsObject.hasLabel) {
       // The node didn't get a more specific role, and it has no label. It is
       // likely that this node is simply there for positioning its children and
-      // has no other role for the screen reader to be aware of. In this case,
-      // the element does not need a `role` attribute at all.
+      // has no other role for the screen reader to be aware of. Normally the
+      // element does not need a `role` attribute at all, except when nested
+      // inside a menu/menubar (such as the outer ListView semantics node in
+      // DropdownButton), where omitting `role="none"` causes the browser to
+      // expose the element as an extra generic child of `role="menu"`.
       super.update();
+      semanticsObject.owner.addOneTimePostUpdateCallback(() {
+        if (!semanticsObject.hasLabel && !semanticsObject.isTappable && hasMenuAncestor) {
+          setAriaRole('none');
+        } else {
+          removeAttribute('role');
+        }
+      });
       return;
     }
 
@@ -1032,6 +1135,7 @@ final class GenericRole extends SemanticRole {
     //   In HTML text has no ARIA role. It's just a DOM node with text inside
     //   it. Previously, role="text" was used, but it was only supported by
     //   Safari, and it was removed starting Safari 17.
+
     if (semanticsObject.hasChildren) {
       labelAndValue!.preferredRepresentation = LabelRepresentation.ariaLabel;
       setAriaRole('group');
@@ -1047,6 +1151,9 @@ final class GenericRole extends SemanticRole {
 
   @override
   bool focusAsRouteDefault() {
+    if (semanticsObject.isAccessibilityFocusBlocked) {
+      return false;
+    }
     // Case 1: current node has input focus. Let the input focus system decide
     // default focusability.
     if (semanticsObject.isFocusable) {
@@ -1120,7 +1227,7 @@ abstract class SemanticBehavior {
   ///
   /// This method is expected to remove role-specific functionality from the
   /// DOM. In particular, this method is the appropriate place to call
-  /// [EngineSemanticsOwner.removeGestureModeListener] if this role reponds to
+  /// [EngineSemanticsOwner.removeGestureModeListener] if this role responds to
   /// gesture mode changes.
   @mustCallSuper
   void dispose() {
@@ -1631,9 +1738,9 @@ class SemanticsObject {
   }
 
   /// See [ui.SemanticsUpdateBuilder.updateNode].
-  int? get traversalParent => _traversalParent;
-  int? _traversalParent;
-  int? _previousTraversalParent;
+  int get traversalParent => _traversalParent;
+  int _traversalParent = -1;
+  int _previousTraversalParent = -1;
 
   static const int _traversalParentIndex = 1 << 29;
 
@@ -1675,8 +1782,11 @@ class SemanticsObject {
   /// Whether [actions] contains the given action.
   bool hasAction(ui.SemanticsAction action) => (_actions! & action.index) != 0;
 
+  /// Whether accessibility focus on this node is blocked.
+  bool get isAccessibilityFocusBlocked => flags.isAccessibilityFocusBlocked;
+
   /// Whether this object represents a widget that can receive input focus.
-  bool get isFocusable => flags.isFocused != ui.Tristate.none;
+  bool get isFocusable => flags.isFocused != ui.Tristate.none && !isAccessibilityFocusBlocked;
 
   /// Whether this object currently has input focus.
   ///
@@ -1954,10 +2064,21 @@ class SemanticsObject {
     // Apply updates to the DOM.
     _updateRole();
 
+    // Pointer events are assigned in three tiers:
+    //
+    //  * `all`:  interactive nodes or explicit `opaque` — intercept events.
+    //  * `none`: explicit `transparent` (e.g. platform views, which need the
+    //            underlying native element to receive clicks) or container
+    //            nodes with children (children handle their own events).
+    //  * `auto`: non-interactive leaf nodes with `defer` — delegate to the
+    //            browser's z-index hit testing so that higher-z-index overlays
+    //            (e.g. OverlayPortal content) correctly intercept events.
     if (semanticRole!.acceptsPointerEvents) {
       element.style.pointerEvents = 'all';
-    } else {
+    } else if (hitTestBehavior == ui.SemanticsHitTestBehavior.transparent || hasChildren) {
       element.style.pointerEvents = 'none';
+    } else {
+      element.style.pointerEvents = 'auto';
     }
   }
 
@@ -2193,6 +2314,8 @@ class SemanticsObject {
         return EngineSemanticsRole.loadingSpinner;
       case ui.SemanticsRole.progressBar:
         return EngineSemanticsRole.progressBar;
+      case ui.SemanticsRole.slider:
+        return EngineSemanticsRole.slider;
       // TODO(chunhtai): implement these roles.
       // https://github.com/flutter/flutter/issues/159741.
       case ui.SemanticsRole.dragHandle:
@@ -2237,6 +2360,7 @@ class SemanticsObject {
     return switch (role) {
       EngineSemanticsRole.textField => SemanticTextField(this),
       EngineSemanticsRole.scrollable => SemanticScrollable(this),
+      EngineSemanticsRole.slider => SemanticIncrementable(this, EngineSemanticsRole.slider),
       EngineSemanticsRole.incrementable => SemanticIncrementable(this),
       EngineSemanticsRole.button => SemanticButton(this),
       EngineSemanticsRole.radioGroup => SemanticRadioGroup(this),
@@ -2283,6 +2407,11 @@ class SemanticsObject {
     SemanticRole? currentSemanticRole = semanticRole;
     final EngineSemanticsRole kind = _getEngineSemanticsRole();
     final DomElement? previousElement = semanticRole?.element;
+    final DomElement? previouslyFocusedElement = domDocument.activeElement;
+    final bool hadSubtreeFocus =
+        previouslyFocusedElement != null &&
+        previousElement != null &&
+        previousElement.contains(previouslyFocusedElement);
 
     if (currentSemanticRole != null) {
       if (currentSemanticRole.kind == kind) {
@@ -2313,15 +2442,24 @@ class SemanticsObject {
 
     // Reparent element.
     if (previousElement != element) {
+      final DomElement? parent = previousElement?.parent;
+      if (parent != null) {
+        parent.insertBefore(element, previousElement);
+      }
       if (_currentChildrenInRenderOrder != null) {
         for (final SemanticsObject child in _currentChildrenInRenderOrder!) {
           element.append(child.element);
         }
       }
-      final DomElement? parent = previousElement?.parent;
       if (parent != null) {
-        parent.insertBefore(element, previousElement);
         previousElement!.remove();
+      }
+      if (hadSubtreeFocus && domDocument.activeElement != previouslyFocusedElement) {
+        if (element.contains(previouslyFocusedElement)) {
+          previouslyFocusedElement.focusWithoutScroll();
+        } else {
+          element.focusWithoutScroll();
+        }
       }
     }
   }
@@ -2371,7 +2509,7 @@ class SemanticsObject {
   /// mapped onto the [Selectable] behavior.
   ///
   /// [Selectable] and [SemanticCheckable] are not used together on the same
-  /// node. [SemanticCheckable] has precendence over [Selectable].
+  /// node. [SemanticCheckable] has precedence over [Selectable].
   ///
   /// See also:
   ///
@@ -3304,7 +3442,7 @@ AFTER: $description
   /// resources.
   ///
   /// The object remains usable after this operation, but because the previous
-  /// semantics tree is completely removed, partial udpates will not succeed as
+  /// semantics tree is completely removed, partial updates will not succeed as
   /// they rely on the prior state of the tree. There is no distinction between
   /// a full update and partial update, so the failure may be cryptic.
   void reset() {

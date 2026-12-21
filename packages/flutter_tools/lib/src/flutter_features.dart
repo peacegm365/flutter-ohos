@@ -56,6 +56,9 @@ mixin FlutterFeatureFlagsIsEnabled implements FeatureFlags {
   bool get isDartDataAssetsEnabled => isEnabled(dartDataAssets);
 
   @override
+  bool get isRecordUseEnabled => isEnabled(recordUse);
+
+  @override
   bool get isSwiftPackageManagerEnabled => isEnabled(swiftPackageManager);
 
   @override
@@ -69,15 +72,26 @@ mixin FlutterFeatureFlagsIsEnabled implements FeatureFlags {
 
   @override
   bool get isUISceneMigrationEnabled => isEnabled(uiSceneMigration);
+
+  @override
+  bool get isRiscv64SupportEnabled => isEnabled(riscv64);
+
+  @override
+  bool get isMacOSArm64OnlyEnabled => isEnabled(macOSArm64Only);
+
+  @override
+  bool get isHcppEnabled => isEnabled(hcpp);
+
+  @override
+  bool get isToolExtensionsEnabled => isEnabled(toolExtensionsFeature);
 }
 
 interface class FlutterFeatureFlags extends FeatureFlags with FlutterFeatureFlagsIsEnabled {
   FlutterFeatureFlags({
-    required FlutterVersion flutterVersion,
-    required FlutterFeaturesConfig featuresConfig,
+    required this._flutterVersion,
+    required this._featuresConfig,
     required this.platform,
-  }) : _flutterVersion = flutterVersion,
-       _featuresConfig = featuresConfig;
+  });
 
   final FlutterVersion _flutterVersion;
   final FlutterFeaturesConfig _featuresConfig;

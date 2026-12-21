@@ -696,7 +696,6 @@ class _CupertinoFullscreenDialogTransitionState extends State<CupertinoFullscree
 /// detector is associated.
 class _CupertinoBackGestureDetector<T> extends StatefulWidget {
   const _CupertinoBackGestureDetector({
-    super.key,
     required this.enabledCallback,
     required this.onStartPopGesture,
     required this.child,
@@ -1156,14 +1155,13 @@ class CupertinoModalPopupRoute<T> extends PopupRoute<T> {
     required this.builder,
     this.barrierLabel = 'Dismiss',
     this.barrierColor = kCupertinoModalBarrierColor,
-    bool barrierDismissible = true,
-    bool semanticsDismissible = false,
+    this._barrierDismissible = true,
+    this._semanticsDismissible = false,
     super.filter,
     super.settings,
     super.requestFocus,
     this.anchorPoint,
-  }) : _barrierDismissible = barrierDismissible,
-       _semanticsDismissible = semanticsDismissible;
+  });
 
   /// A builder that builds the widget tree for the [CupertinoModalPopupRoute].
   ///
@@ -1547,4 +1545,53 @@ class CupertinoDialogRoute<T> extends RawDialogRoute<T> {
   // they reuse the same animation curve that was modeled after native page
   // transitions.
   static final Tween<double> _dialogScaleTween = Tween<double>(begin: 1.3, end: 1.0);
+}
+
+/// A [PageTransitionsBuilder] that provides an iOS-style page transition
+/// animation.
+///
+/// The page slides in from the right and exits in reverse. It also shifts
+/// to the left in a parallax motion when another page enters to cover it.
+/// This transition is commonly seen in native iOS applications.
+///
+/// In a [CupertinoApp], this transition is used automatically when navigating
+/// with [CupertinoPageRoute].
+///
+/// See also:
+///
+///  * [CupertinoPageRoute], which uses this transition style by default for
+///    Cupertino apps.
+///  * [CupertinoPageTransition], the widget that implements the iOS page
+///    transition animation.
+///  * [MaterialPageRoute], an adaptive [PageRoute] that can use this builder
+///    through [PageTransitionsTheme].
+///  * [PageTransitionsTheme], which defines the page transitions used by
+///    [MaterialPageRoute] for different target platforms.
+class CupertinoPageTransitionsBuilder extends PageTransitionsBuilder {
+  /// Constructs a page transition animation that matches the iOS transition.
+  const CupertinoPageTransitionsBuilder();
+
+  @override
+  Duration get transitionDuration => CupertinoRouteTransitionMixin.kTransitionDuration;
+
+  @override
+  DelegatedTransitionBuilder? get delegatedTransition =>
+      CupertinoPageTransition.delegatedTransition;
+
+  @override
+  Widget buildTransitions<T>(
+    PageRoute<T> route,
+    BuildContext context,
+    Animation<double> animation,
+    Animation<double> secondaryAnimation,
+    Widget child,
+  ) {
+    return CupertinoRouteTransitionMixin.buildPageTransitions<T>(
+      route,
+      context,
+      animation,
+      secondaryAnimation,
+      child,
+    );
+  }
 }

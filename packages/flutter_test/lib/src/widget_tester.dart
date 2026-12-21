@@ -70,7 +70,7 @@ export 'package:test_api/scaffolding.dart'
         spawnHybridUri;
 
 /// Signature for callback to [testWidgets] and [benchmarkWidgets].
-typedef WidgetTesterCallback = Future<void> Function(WidgetTester widgetTester);
+typedef WidgetTesterCallback = Future<void> Function(WidgetTester tester);
 
 // Return the last element that satisfies `test`, or return null if not found.
 E? _lastWhereOrNull<E>(Iterable<E> list, bool Function(E) test) {
@@ -852,10 +852,11 @@ class WidgetTester extends WidgetController implements HitTestDispatcher, Ticker
   ///  * [SchedulerBinding.transientCallbackCount], which is the value on which
   ///    this is based.
   ///  * [SchedulerBinding.hasScheduledFrame], which is true whenever a frame is
-  ///    pending. [SchedulerBinding.hasScheduledFrame] is made true when a
-  ///    widget calls [State.setState], even if there are no transient callbacks
-  ///    scheduled. This is what [pumpAndSettle] uses.
-  bool get hasRunningAnimations => binding.transientCallbackCount > 0;
+  ///    pending. [SchedulerBinding.hasScheduledFrame] is a necessary (but not
+  ///    sufficient) condition to [hasRunningAnimations], as new frames can be
+  ///    scheduled when widget calls [State.setState], even if there are no
+  ///    transient callbacks scheduled. This is what [pumpAndSettle] uses.
+  bool get hasRunningAnimations => binding.hasScheduledFrame && binding.transientCallbackCount > 0;
 
   @override
   HitTestResult hitTestOnBinding(Offset location, {int? viewId}) {

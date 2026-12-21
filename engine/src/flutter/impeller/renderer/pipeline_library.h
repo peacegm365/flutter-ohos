@@ -86,6 +86,16 @@ class PipelineLibrary : public std::enable_shared_from_this<PipelineLibrary> {
                      ComparableEqual<PipelineDescriptor>>
   GetPipelineUseCounts() const;
 
+  //----------------------------------------------------------------------------
+  /// @brief      If creation of the pipeline for the descriptor is still
+  ///             pending, perform it eagerly on the calling thread. This can be
+  ///             used in lieu of an idle wait for the pipeline on the calling
+  ///             thread.
+  ///
+  /// @param[in]  descriptor  The descriptor of the pipeline.
+  ///
+  virtual void PerformEagerly(const PipelineDescriptor& descriptor);
+
  protected:
   PipelineLibrary();
 

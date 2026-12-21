@@ -8,6 +8,7 @@ import 'package:file/file.dart';
 import 'package:file/memory.dart';
 import 'package:flutter_tools/src/artifacts.dart';
 import 'package:flutter_tools/src/base/common.dart';
+import 'package:flutter_tools/src/base/config.dart';
 import 'package:flutter_tools/src/base/logger.dart';
 import 'package:flutter_tools/src/base/platform.dart';
 import 'package:flutter_tools/src/build_info.dart';
@@ -159,27 +160,22 @@ void main() {
   testWithoutContext(
     'includeUnsupportedPlatformLibraryStubs is only valid for Target.dartdevc',
     () {
-      final unsupportedTargetModels = <TargetModel>{
-        TargetModel.flutter,
-        TargetModel.flutterRunner,
-        TargetModel.vm,
-      };
-
       // Initializing the compiler with includeUnsupportedPlatformLibraryStubs for targets other
       // than DDC is not currently supported as it's limited for use with the widget previewer.
-      for (final target in unsupportedTargetModels) {
+      for (final TargetPlatform target in TargetPlatform.values.where(
+        (e) => e != .web_javascript,
+      )) {
         try {
-          ResidentCompiler(
-            'sdkroot',
-            buildMode: BuildMode.debug,
+          const ResidentCompilerFactory().create(
+            targetPlatform: target,
+            buildInfo: BuildInfo.debug.copyWith(includeUnsupportedPlatformLibraryStubs: true),
             logger: BufferLogger.test(),
             processManager: FakeProcessManager.any(),
             artifacts: Artifacts.test(),
             platform: FakePlatform(),
             fileSystem: MemoryFileSystem.test(),
             shutdownHooks: FakeShutdownHooks(),
-            targetModel: target,
-            includeUnsupportedPlatformLibraryStubs: true,
+            config: Config.test(),
           );
           fail('Unsupported target did not throw.');
         } on StateError catch (e) {
@@ -193,17 +189,16 @@ void main() {
 
       // Initializing the compiler with includeUnsupportedPlatformLibraryStubs for DDC is
       // supported.
-      ResidentCompiler(
-        'sdkroot',
-        buildMode: BuildMode.debug,
+      const ResidentCompilerFactory().create(
+        targetPlatform: .web_javascript,
+        buildInfo: BuildInfo.debug.copyWith(includeUnsupportedPlatformLibraryStubs: true),
         logger: BufferLogger.test(),
         processManager: FakeProcessManager.any(),
         artifacts: Artifacts.test(),
         platform: FakePlatform(),
         fileSystem: MemoryFileSystem.test(),
         shutdownHooks: FakeShutdownHooks(),
-        targetModel: TargetModel.dartdevc,
-        includeUnsupportedPlatformLibraryStubs: true,
+        config: Config.test(),
       );
     },
   );
@@ -224,10 +219,14 @@ void main() {
             '--experimental-emit-debug-metadata',
             '--output-dill',
             'foo.dill',
+            '--packages',
+            '.dart_tool/package_config.json',
             '-Ddart.vm.profile=false',
             '-Ddart.vm.product=false',
             '--enable-asserts',
-            '--track-widget-creation',
+            '--track-creation-locations',
+            '--initialize-from-dill',
+            'build/0ca43a24517cbfd39e8c3fdfd86bd8d9.cache.dill.track.dill',
             '--verbosity=error',
             '--extra-flag',
           ],
@@ -236,7 +235,16 @@ void main() {
       ]);
       final compiler = DefaultResidentCompiler(
         'sdkroot',
-        buildMode: BuildMode.debug,
+        buildInfo: BuildInfo.debug.copyWith(
+          // Don't explicitly enable includeUnsupportedPlatformLibraryStubs to ensure it's not
+          // included in the argument list.
+          includeUnsupportedPlatformLibraryStubs: false,
+          extraFrontEndOptions: [
+            '--include-unsupported-platform-library-stubs',
+            // Include a random extra flag to ensure not all extra options are stripped.
+            '--extra-flag',
+          ],
+        ),
         logger: BufferLogger.test(),
         processManager: processManager,
         artifacts: Artifacts.test(),
@@ -244,15 +252,7 @@ void main() {
         fileSystem: MemoryFileSystem.test(),
         shutdownHooks: FakeShutdownHooks(),
         targetModel: TargetModel.dartdevc,
-        // Don't explicitly enable includeUnsupportedPlatformLibraryStubs to ensure it's not
-        // included in the argument list.
-        // ignore: avoid_redundant_argument_values
-        includeUnsupportedPlatformLibraryStubs: false,
-        extraFrontEndOptions: [
-          '--include-unsupported-platform-library-stubs',
-          // Include a random extra flag to ensure not all extra options are stripped.
-          '--extra-flag',
-        ],
+        config: Config.test(),
       );
 
       await runZonedGuarded(
@@ -278,43 +278,38 @@ void main() {
     },
   );
 
-  testWithoutContext(
-    '--include-unsupported-platform-library-stubs when includeUnsupportedPlatformLibraryStubs is set',
-    () async {
-      final completer = Completer<void>();
-      final processManager = FakeProcessManager.list([
-        FakeCommand(
-          command: const <String>[
-            'Artifact.engineDartAotRuntime.TargetPlatform.web_javascript',
-            'Artifact.frontendServerSnapshotForEngineDartSdk.TargetPlatform.web_javascript',
-            '--sdk-root',
-            'sdkroot/',
-            '--incremental',
-            '--target=dartdevc',
-            '--experimental-emit-debug-metadata',
-            '--output-dill',
-            'foo.dill',
-            '-Ddart.vm.profile=false',
-            '-Ddart.vm.product=false',
-            '--enable-asserts',
-            '--track-widget-creation',
-            '--include-unsupported-platform-library-stubs',
-            '--verbosity=error',
-            '--extra-flag',
-          ],
-          onRun: (_) => completer.complete(),
-        ),
-      ]);
-      final compiler = DefaultResidentCompiler(
-        'sdkroot',
-        buildMode: BuildMode.debug,
-        logger: BufferLogger.test(),
-        processManager: processManager,
-        artifacts: Artifacts.test(),
-        platform: FakePlatform(),
-        fileSystem: MemoryFileSystem.test(),
-        shutdownHooks: FakeShutdownHooks(),
-        targetModel: TargetModel.dartdevc,
+  testWithoutContext('--include-unsupported-platform-library-stubs when includeUnsupportedPlatformLibraryStubs is set', () async {
+    final completer = Completer<void>();
+    final processManager = FakeProcessManager.list([
+      FakeCommand(
+        command: const <String>[
+          'Artifact.engineDartAotRuntime.TargetPlatform.web_javascript',
+          'Artifact.frontendServerSnapshotForEngineDartSdk.TargetPlatform.web_javascript',
+          '--sdk-root',
+          'sdkroot/',
+          '--incremental',
+          '--target=dartdevc',
+          '--experimental-emit-debug-metadata',
+          '--output-dill',
+          'foo.dill',
+          '--packages',
+          '.dart_tool/package_config.json',
+          '-Ddart.vm.profile=false',
+          '-Ddart.vm.product=false',
+          '--enable-asserts',
+          '--track-creation-locations',
+          '--include-unsupported-platform-library-stubs',
+          '--initialize-from-dill',
+          'build/d484347ee69722eb276c222b372bed02.cache.dill.track.dill',
+          '--verbosity=error',
+          '--extra-flag',
+        ],
+        onRun: (_) => completer.complete(),
+      ),
+    ]);
+    final compiler = DefaultResidentCompiler(
+      'sdkroot',
+      buildInfo: BuildInfo.debug.copyWith(
         // Explicitly enable includeUnsupportedPlatformLibraryStubs to ensure it's included in the
         // argument list.
         includeUnsupportedPlatformLibraryStubs: true,
@@ -322,28 +317,133 @@ void main() {
           // Include a random extra flag to ensure not all extra options are stripped.
           '--extra-flag',
         ],
+      ),
+      logger: BufferLogger.test(),
+      processManager: processManager,
+      artifacts: Artifacts.test(),
+      platform: FakePlatform(),
+      fileSystem: MemoryFileSystem.test(),
+      shutdownHooks: FakeShutdownHooks(),
+      targetModel: TargetModel.dartdevc,
+      config: Config.test(),
+    );
+
+    await runZonedGuarded(
+      () {
+        // This throws ToolExit as the FakeProcess immediately closes stdout and stderr.
+        compiler.recompile(
+          Uri.file('foo.dart'),
+          [],
+          outputPath: 'foo.dill',
+          packageConfig: PackageConfig.empty,
+        );
+      },
+      (e, st) {
+        if (e is! ToolExit) {
+          completer.completeError(e, st);
+        }
+      },
+    );
+
+    // Fail if the command isn't run. This can happen when the commands actual arguments don't
+    // match.
+    await completer.future.timeout(const Duration(seconds: 5));
+  });
+
+  testWithoutContext('ResidentCompilerFactory configures DDC library bundle flags', () {
+    final compiler = const ResidentCompilerFactory().create(
+      targetPlatform: .web_javascript,
+      buildInfo: const BuildInfo(
+        BuildMode.debug,
+        null,
+        treeShakeIcons: false,
+        packageConfigPath: '.dart_tool/package_config.json',
+        webEnableHotReload: true,
+      ),
+      logger: BufferLogger.test(),
+      processManager: FakeProcessManager.any(),
+      artifacts: Artifacts.test(),
+      platform: FakePlatform(),
+      fileSystem: MemoryFileSystem.test(),
+      shutdownHooks: FakeShutdownHooks(),
+      config: Config.test(),
+    ) as DefaultResidentCompiler;
+
+    expect(compiler.extraFrontEndOptions, containsAll(kDdcLibraryBundleFlags));
+  });
+
+  group('ResidentCompilerFactory deprecated JS interop', () {
+    DefaultResidentCompiler createCompiler({
+      required TargetPlatform targetPlatform,
+      bool? deprecatedJsInterop,
+    }) {
+      return const ResidentCompilerFactory().create(
+        targetPlatform: targetPlatform,
+        buildInfo: BuildInfo(
+          BuildMode.debug,
+          null,
+          treeShakeIcons: false,
+          packageConfigPath: '.dart_tool/package_config.json',
+          webEnableHotReload: true,
+          deprecatedJsInterop: deprecatedJsInterop,
+        ),
+        logger: BufferLogger.test(),
+        processManager: FakeProcessManager.any(),
+        artifacts: Artifacts.test(),
+        platform: FakePlatform(),
+        fileSystem: MemoryFileSystem.test(),
+        shutdownHooks: FakeShutdownHooks(),
+        config: Config.test(),
+      ) as DefaultResidentCompiler;
+    }
+
+    const deprecatedJsInteropFlags = <String>[
+      '--deprecated-js-interop',
+      '--no-deprecated-js-interop',
+    ];
+
+    testWithoutContext('passes no flag to DDC by default', () {
+      final DefaultResidentCompiler compiler = createCompiler(targetPlatform: .web_javascript);
+
+      expect(compiler.extraFrontEndOptions, isNot(anyElement(isIn(deprecatedJsInteropFlags))));
+    });
+
+    testWithoutContext('forwards the flag to DDC', () {
+      expect(
+        createCompiler(
+          targetPlatform: .web_javascript,
+          deprecatedJsInterop: false,
+        ).extraFrontEndOptions,
+        contains('--no-deprecated-js-interop'),
+      );
+      expect(
+        createCompiler(
+          targetPlatform: .web_javascript,
+          deprecatedJsInterop: true,
+        ).extraFrontEndOptions,
+        contains('--deprecated-js-interop'),
+      );
+    });
+
+    testWithoutContext('does not forward the flag to non-web targets', () {
+      final DefaultResidentCompiler compiler = createCompiler(
+        targetPlatform: .android_arm64,
+        deprecatedJsInterop: false,
       );
 
-      await runZonedGuarded(
-        () {
-          // This throws ToolExit as the FakeProcess immediately closes stdout and stderr.
-          compiler.recompile(
-            Uri.file('foo.dart'),
-            [],
-            outputPath: 'foo.dill',
-            packageConfig: PackageConfig.empty,
-          );
-        },
-        (e, st) {
-          if (e is! ToolExit) {
-            completer.completeError(e, st);
-          }
-        },
-      );
+      expect(compiler.extraFrontEndOptions, isNot(anyElement(isIn(deprecatedJsInteropFlags))));
+    });
 
-      // Fail if the command isn't run. This can happen when the commands actual arguments don't
-      // match.
-      await completer.future.timeout(const Duration(seconds: 5));
-    },
-  );
+    testWithoutContext('uses a different cached kernel for each flag value', () {
+      final initializeFromDillPaths = <String?>{
+        for (final bool? value in <bool?>[null, true, false])
+          createCompiler(
+            targetPlatform: .web_javascript,
+            deprecatedJsInterop: value,
+          ).initializeFromDill,
+      };
+
+      expect(initializeFromDillPaths, hasLength(3));
+    });
+  });
 }

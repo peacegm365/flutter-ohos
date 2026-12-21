@@ -88,10 +88,7 @@ class KeySet<T extends KeyboardKey> {
   /// Do not mutate the `keys` set after passing it to this object.
   ///
   /// The `keys` set must not be empty.
-  KeySet.fromSet(Set<T> keys)
-    : assert(keys.isNotEmpty),
-      assert(!keys.contains(null)),
-      _keys = HashSet<T>.of(keys);
+  KeySet.fromSet(Set<T> keys) : assert(keys.isNotEmpty), _keys = HashSet<T>.of(keys);
 
   /// Returns a copy of the [KeyboardKey]s in this [KeySet].
   Set<T> get keys => _keys.toSet();
@@ -826,10 +823,7 @@ class _ActivatorIntentPair with Diagnosticable {
 /// subclassed [ShortcutManager] may be supplied.
 class ShortcutManager with Diagnosticable, ChangeNotifier {
   /// Constructs a [ShortcutManager].
-  ShortcutManager({
-    Map<ShortcutActivator, Intent> shortcuts = const <ShortcutActivator, Intent>{},
-    this.modal = false,
-  }) : _shortcuts = shortcuts {
+  ShortcutManager({this._shortcuts = const <ShortcutActivator, Intent>{}, this.modal = false}) {
     if (kFlutterMemoryAllocationsEnabled) {
       ChangeNotifier.maybeDispatchObjectCreation(this);
     }
@@ -924,14 +918,13 @@ class ShortcutManager with Diagnosticable, ChangeNotifier {
   @protected
   KeyEventResult handleKeypress(BuildContext context, KeyEvent event) {
     // Marking some variables as "late" ensures that they aren't evaluated unless needed.
-    late final Intent? intent = _find(event, HardwareKeyboard.instance);
-    late final BuildContext? context = primaryFocus?.context;
+    final Intent? intent = _find(event, HardwareKeyboard.instance);
+    final BuildContext? context = primaryFocus?.context;
     late final Action<Intent>? action = Actions.maybeFind<Intent>(context!, intent: intent);
 
     if (intent != null && context != null && action != null) {
-      final (bool enabled, Object? invokeResult) = Actions.of(
-        context,
-      ).invokeActionIfEnabled(action, intent, context);
+      final (bool enabled, Object? invokeResult) = Actions.of(context)
+          .invokeActionIfEnabled(action, intent, context);
 
       if (enabled) {
         return action.toKeyEventResult(intent, invokeResult);
@@ -1010,7 +1003,7 @@ class Shortcuts extends StatefulWidget {
   ///
   /// When using this constructor, [manager] will return null.
   ///
-  /// The [child] and [shortcuts] arguments are required.
+  /// The [child] and [_shortcuts] arguments are required.
   ///
   /// See also:
   ///
@@ -1018,12 +1011,11 @@ class Shortcuts extends StatefulWidget {
   ///    manage the shortcuts list instead.
   const Shortcuts({
     super.key,
-    required Map<ShortcutActivator, Intent> shortcuts,
+    required this._shortcuts,
     required this.child,
     this.debugLabel,
     this.includeSemantics = true,
-  }) : _shortcuts = shortcuts,
-       manager = null;
+  }) : manager = null;
 
   /// Creates a const [Shortcuts] widget that uses the [manager] to
   /// manage the map of shortcuts.
@@ -1137,7 +1129,7 @@ class _ShortcutsState extends State<Shortcuts> {
   @override
   Widget build(BuildContext context) {
     return Focus(
-      debugLabel: '$Shortcuts',
+      debugLabel: widget.debugLabel != null ? '$Shortcuts: ${widget.debugLabel}' : '$Shortcuts',
       canRequestFocus: false,
       onKeyEvent: _handleOnKeyEvent,
       includeSemantics: widget.includeSemantics,
@@ -1547,7 +1539,11 @@ class _ShortcutRegistrarState extends State<ShortcutRegistrar> {
   Widget build(BuildContext context) {
     return _ShortcutRegistrarScope(
       registry: registry,
-      child: Shortcuts.manager(manager: manager, child: widget.child),
+      child: Shortcuts.manager(
+        manager: manager,
+        debugLabel: '<Shortcut Registrar>',
+        child: widget.child,
+      ),
     );
   }
 }

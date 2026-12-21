@@ -174,7 +174,7 @@ class TextFormFieldDemoState extends State<TextFormFieldDemo> {
       // the SystemNavigator. If this wasn't the root route, then
       // Navigator.maybePop could be used instead.
       // See https://github.com/flutter/flutter/issues/11490
-      SystemNavigator.pop();
+      await SystemNavigator.pop();
     }
   }
 
@@ -258,8 +258,7 @@ class TextFormFieldDemoState extends State<TextFormFieldDemo> {
                   TextFormField(
                     decoration: const InputDecoration(
                       border: OutlineInputBorder(),
-                      hintText:
-                          'Tell us about yourself (e.g., write down what you do or what hobbies you have)',
+                      hintText: 'Tell us about yourself (e.g., write down what you do or what hobbies you have)',
                       helperText: 'Keep it short, this is just a demo.',
                       labelText: 'Life story',
                     ),

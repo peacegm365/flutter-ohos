@@ -21,13 +21,14 @@ DART_SDK_PATH_OLD="$DART_SDK_PATH.old"
 ENGINE_STAMP="$FLUTTER_ROOT/bin/cache/engine-dart-sdk.stamp"
 OS="$(uname -s)"
 
-ENGINE_VERSION=$(cat "$FLUTTER_ROOT/bin/cache/engine.stamp")
-ENGINE_REALM=$(cat "$FLUTTER_ROOT/bin/cache/engine.realm" | tr -d '[:space:]')
+ENGINE_VERSION=$(< "$FLUTTER_ROOT/bin/cache/engine.stamp")
+ENGINE_REALM=$(< "$FLUTTER_ROOT/bin/cache/engine.realm")
+ENGINE_REALM="${ENGINE_REALM//[[:space:]]/}"
 
 ENGINE_OHOS_VERSION=$(cat "$FLUTTER_ROOT/bin/cache/engine.ohos.stamp")
 ENGINE_OHOS_REALM=$(cat "$FLUTTER_ROOT/bin/cache/engine.ohos.realm" | tr -d '[:space:]')
 
-if [ ! -f "$ENGINE_STAMP" ] || [ "$ENGINE_OHOS_VERSION" != `cat "$ENGINE_STAMP"` ]; then
+if [ ! -f "$ENGINE_STAMP" ] || [ "$ENGINE_OHOS_VERSION" != "$(< "$ENGINE_STAMP")" ]; then
   command -v curl > /dev/null 2>&1 || {
     >&2 echo
     >&2 echo 'Missing "curl" tool. Unable to download Dart SDK.'
@@ -63,8 +64,11 @@ if [ ! -f "$ENGINE_STAMP" ] || [ "$ENGINE_OHOS_VERSION" != `cat "$ENGINE_STAMP"`
     exit 1
   }
 
-  # `uname -m` may be running in Rosetta mode, instead query sysctl
-  if [ "$OS" = 'Darwin' ]; then
+  if [ -n "$FLUTTER_HOST_ARCH" ]; then
+    # FLUTTER_HOST_ARCH can be set to override the host architecture detection.
+    ARCH="$FLUTTER_HOST_ARCH"
+  elif [ "$OS" = 'Darwin' ]; then
+    # `uname -m` may be running in Rosetta mode, instead query sysctl
     # Allow non-zero exit so we can do control flow
     set +e
     # -n means only print value, not key
@@ -91,6 +95,9 @@ if [ ! -f "$ENGINE_STAMP" ] || [ "$ENGINE_OHOS_VERSION" != `cat "$ENGINE_STAMP"`
     case "$(uname -m)" in
       x86_64)
         ARCH="x64"
+        ;;
+      riscv64)
+        ARCH="riscv64"
         ;;
       *)
         ARCH="arm64"
@@ -130,15 +137,11 @@ if [ ! -f "$ENGINE_STAMP" ] || [ "$ENGINE_OHOS_VERSION" != `cat "$ENGINE_STAMP"`
   DART_SDK_URL="$DART_SDK_BASE_URL/flutter_infra_release/flutter/$ENGINE_OHOS_VERSION/$DART_ZIP_NAME"
 
   echo 'dart-sdk-url:' $DART_SDK_URL
-  # if the sdk path exists, copy it to a temporary location
-  if [ -d "$DART_SDK_PATH" ]; then
-    rm -rf "$DART_SDK_PATH_OLD"
-    mv "$DART_SDK_PATH" "$DART_SDK_PATH_OLD"
-  fi
+  # Create a temporary directory for extraction to ensure atomicity
+  DART_SDK_PATH_TEMP="$FLUTTER_ROOT/bin/cache/dart-sdk.tmp"
+  rm -rf -- "$DART_SDK_PATH_TEMP"
+  mkdir -m 755 -p -- "$DART_SDK_PATH_TEMP"
 
-  # install the new sdk
-  rm -rf -- "$DART_SDK_PATH"
-  mkdir -m 755 -p -- "$DART_SDK_PATH"
   DART_SDK_ZIP="$FLUTTER_ROOT/bin/cache/$DART_ZIP_NAME"
 
   # Conditionally set verbose flag for LUCI
@@ -158,8 +161,8 @@ if [ ! -f "$ENGINE_STAMP" ] || [ "$ENGINE_OHOS_VERSION" != `cat "$ENGINE_STAMP"`
     #
     # 33  HTTP range error. The range "command" didn't work.
     # https://man7.org/linux/man-pages/man1/curl.1.html#EXIT_CODES
-    if [ $curlExitCode != 33 ]; then
-      return $curlExitCode
+    if [ "$curlExitCode" -ne 33 ]; then
+      exit "$curlExitCode"
     fi
     curl ${verbose_curl} --retry 3 --location --output "$DART_SDK_ZIP" "$DART_SDK_URL" 2>&1
   } || {
@@ -169,20 +172,48 @@ if [ ! -f "$ENGINE_STAMP" ] || [ "$ENGINE_OHOS_VERSION" != `cat "$ENGINE_STAMP"`
     >&2 echo "  https://flutter.dev/community/china"
     >&2 echo
     rm -f -- "$DART_SDK_ZIP"
+    rm -rf -- "$DART_SDK_PATH_TEMP"
     exit 1
   }
-  unzip -o -q "$DART_SDK_ZIP" -d "$FLUTTER_ROOT/bin/cache" || {
+  unzip -o -q "$DART_SDK_ZIP" -d "$DART_SDK_PATH_TEMP" || {
     >&2 echo
     >&2 echo "It appears that the downloaded file is corrupt; please try again."
     >&2 echo "If this problem persists, please report the problem at:"
     >&2 echo "  https://github.com/flutter/flutter/issues/new?template=01_activation.yml"
     >&2 echo
     rm -f -- "$DART_SDK_ZIP"
+    rm -rf -- "$DART_SDK_PATH_TEMP"
     exit 1
   }
   rm -f -- "$DART_SDK_ZIP"
-  $FIND "$DART_SDK_PATH" -type d -exec chmod 755 {} \;
-  $FIND "$DART_SDK_PATH" -type f $IS_USER_EXECUTABLE -exec chmod a+x,a+r {} \;
+  if [ ! -d "$DART_SDK_PATH_TEMP/dart-sdk" ]; then
+    >&2 echo "Dart SDK extraction failed: '$DART_SDK_PATH_TEMP/dart-sdk' not found."
+    rm -rf -- "$DART_SDK_PATH_TEMP"
+    exit 1
+  fi
+
+  # The unzip might have extracted LICENSE.dart_sdk_archive.md to the temp dir
+  if [ -f "$DART_SDK_PATH_TEMP/LICENSE.dart_sdk_archive.md" ]; then
+    mv "$DART_SDK_PATH_TEMP/LICENSE.dart_sdk_archive.md" "$FLUTTER_ROOT/bin/cache/LICENSE.dart_sdk_archive.md"
+  fi
+
+  $FIND "$DART_SDK_PATH_TEMP/dart-sdk" -type d -exec chmod 755 {} +
+  $FIND "$DART_SDK_PATH_TEMP/dart-sdk" -type f $IS_USER_EXECUTABLE -exec chmod a+x,a+r {} +
+
+  # Move old SDK to a temporary location in case it is still in use (e.g. by an IDE).
+  if [ -d "$DART_SDK_PATH" ]; then
+    rm -rf "$DART_SDK_PATH_OLD"
+    mv "$DART_SDK_PATH" "$DART_SDK_PATH_OLD"
+  fi
+
+  # Move the extracted SDK to the final location
+  mv "$DART_SDK_PATH_TEMP/dart-sdk" "$DART_SDK_PATH" || {
+    >&2 echo "Failed to move Dart SDK to final destination."
+    rm -rf -- "$DART_SDK_PATH_TEMP"
+    exit 1
+  }
+  rm -rf -- "$DART_SDK_PATH_TEMP"
+
   echo "$ENGINE_OHOS_VERSION" > "$ENGINE_STAMP"
 
   # delete any temporary sdk path

@@ -247,9 +247,8 @@ class _DialTimePickerHeader extends StatelessWidget {
   @override
   Widget build(BuildContext context) {
     assert(_debugDialTimePickerEntryMode(context));
-    final TimeOfDayFormat timeOfDayFormat = MaterialLocalizations.of(
-      context,
-    ).timeOfDayFormat(alwaysUse24HourFormat: _TimePickerModel.use24HourFormatOf(context));
+    final TimeOfDayFormat timeOfDayFormat = MaterialLocalizations.of(context)
+        .timeOfDayFormat(alwaysUse24HourFormat: _TimePickerModel.use24HourFormatOf(context));
 
     final _TimePickerDefaults defaultTheme = _TimePickerModel.defaultThemeOf(context);
     final Orientation orientation = _TimePickerModel.orientationOf(context);
@@ -469,19 +468,14 @@ class _TimeSelectorSeparator extends StatelessWidget {
 
   final TimeOfDayFormat timeOfDayFormat;
 
-  String _timeSelectorSeparatorValue(TimeOfDayFormat timeOfDayFormat) {
-    switch (timeOfDayFormat) {
-      case TimeOfDayFormat.h_colon_mm_space_a:
-      case TimeOfDayFormat.a_space_h_colon_mm:
-      case TimeOfDayFormat.H_colon_mm:
-      case TimeOfDayFormat.HH_colon_mm:
-        return ':';
-      case TimeOfDayFormat.HH_dot_mm:
-        return '.';
-      case TimeOfDayFormat.frenchCanadian:
-        return 'h';
-    }
-  }
+  String _timeSelectorSeparatorValue(TimeOfDayFormat timeOfDayFormat) => switch (timeOfDayFormat) {
+    TimeOfDayFormat.h_colon_mm_space_a ||
+    TimeOfDayFormat.a_space_h_colon_mm ||
+    TimeOfDayFormat.H_colon_mm ||
+    TimeOfDayFormat.HH_colon_mm => ':',
+    TimeOfDayFormat.HH_dot_mm => '.',
+    TimeOfDayFormat.frenchCanadian => 'h',
+  };
 
   @override
   Widget build(BuildContext context) {
@@ -507,15 +501,12 @@ class _TimeSelectorSeparator extends StatelessWidget {
       states,
     ).copyWith(color: effectiveTextColor, height: 1.0);
 
-    final double height;
-    switch (_TimePickerModel.entryModeOf(context)) {
-      case TimePickerEntryMode.dial:
-      case TimePickerEntryMode.dialOnly:
-        height = defaultTheme.hourMinuteSize.height;
-      case TimePickerEntryMode.input:
-      case TimePickerEntryMode.inputOnly:
-        height = defaultTheme.hourMinuteInputSize.height;
-    }
+    final double height = switch (_TimePickerModel.entryModeOf(context)) {
+      TimePickerEntryMode.dial ||
+      TimePickerEntryMode.dialOnly => defaultTheme.hourMinuteSize.height,
+      TimePickerEntryMode.input ||
+      TimePickerEntryMode.inputOnly => defaultTheme.hourMinuteInputSize.height,
+    };
 
     return ExcludeSemantics(
       child: SizedBox(
@@ -1878,9 +1869,8 @@ class _TimePickerInputState extends State<_TimePickerInput> with RestorationMixi
   @override
   Widget build(BuildContext context) {
     assert(debugCheckHasMediaQuery(context));
-    final TimeOfDayFormat timeOfDayFormat = MaterialLocalizations.of(
-      context,
-    ).timeOfDayFormat(alwaysUse24HourFormat: _TimePickerModel.use24HourFormatOf(context));
+    final TimeOfDayFormat timeOfDayFormat = MaterialLocalizations.of(context)
+        .timeOfDayFormat(alwaysUse24HourFormat: _TimePickerModel.use24HourFormatOf(context));
     final use24HourDials = hourFormat(of: timeOfDayFormat) != HourFormat.h;
     final ThemeData theme = Theme.of(context);
     final TimePickerThemeData timePickerTheme = _TimePickerModel.themeOf(context);

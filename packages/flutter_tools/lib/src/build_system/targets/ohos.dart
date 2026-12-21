@@ -337,7 +337,7 @@ abstract class OhosAssetBundle extends Target {
           .file(isolateSnapshotData)
           .copySync(outputDirectory.childFile('isolate_snapshot_data').path);
     }
-    final DartHooksResult dartHookResult = await DartBuild.loadHookResult(environment);
+    final DartHooksResult dartHookResult = await LinkHooks.loadHookResult(environment);
     final Depfile assetDepfile = await copyAssets(
       environment,
       outputDirectory,
@@ -346,11 +346,7 @@ abstract class OhosAssetBundle extends Target {
       buildMode: buildMode,
       flavor: environment.defines[kFlavor],
     );
-    final DepfileService depfileService = DepfileService(
-      fileSystem: environment.fileSystem,
-      logger: environment.logger,
-    );
-    depfileService.writeToFile(
+    environment.depFileService.writeToFile(
       assetDepfile,
       environment.buildDir.childFile('flutter_assets.d'),
     );
@@ -358,7 +354,7 @@ abstract class OhosAssetBundle extends Target {
 
   @override
   List<Target> get dependencies => const <Target>[
-        DartBuildForNative(),
+        LinkHooks(),
         KernelSnapshot(),
         InstallCodeAssets()
       ];

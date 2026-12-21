@@ -47,13 +47,11 @@ void main() {
 
     testUsingContext('generates a valid manifest', () async {
       previewManifest.generate();
-      final manifest =
-          json.decode(
-                rootProject.widgetPreviewScaffold
-                    .childFile(PreviewManifest.previewManifestPath)
-                    .readAsStringSync(),
-              )
-              as PreviewManifestContents;
+      final manifest = json.decode(
+        rootProject.widgetPreviewScaffold
+            .childFile(PreviewManifest.previewManifestPath)
+            .readAsStringSync(),
+      ) as PreviewManifestContents;
 
       expect(manifest.containsKey(PreviewManifest.kPubspecHashes), true);
       expect(manifest.containsKey(PreviewManifest.kManifestVersion), true);
@@ -108,7 +106,7 @@ void main() {
       rootProject.replacePubspec(
         rootProject.manifest.copyWith(
           logger: logger,
-          shaders: <Uri>[Uri(host: 'Random')],
+          shaders: <AssetsEntry>[AssetsEntry(uri: Uri.parse('Random'))],
         ),
       );
       expect(previewManifest.shouldRegeneratePubspec(), true);

@@ -16,6 +16,7 @@ import 'package:pubspec_parse/pubspec_parse.dart';
 import 'package:test/fake.dart';
 
 import '../../src/context.dart';
+import '../../src/fakes.dart';
 import '../../src/test_flutter_command_runner.dart';
 
 // An example pubspec.yaml from flutter, not necessary for it to be up to date.
@@ -98,7 +99,7 @@ description: 'Project for testing user-defines.'
 version: 0.0.1
 
 environment:
-  sdk: ^3.9.0-0
+  sdk: ^3.10.0-0
 
 hooks:
   user_defines:
@@ -277,14 +278,17 @@ void main() {
         ..createSync(recursive: true)
         ..writeAsStringSync(kNonWorkspacePubspecYaml);
       Cache.flutterRoot = flutterSdk.absolute.path;
-      pub = _FakePub();
+      pub = _FakePub(flutterTools: flutterTools);
       processManager = FakeProcessManager.empty();
     });
 
     testUsingContext(
       'updates packages - only runs pub get',
       () async {
-        final command = UpdatePackagesCommand(verboseHelp: false);
+        final command = UpdatePackagesCommand(
+          toolContext: const DelegatingToolContext(),
+          verboseHelp: false,
+        );
         await createTestCommandRunner(command).run(<String>['update-packages']);
         expect(
           pub.pubspecs[flutterSdk.absolute.path]!.first.dependencies,
@@ -302,13 +306,30 @@ void main() {
     testUsingContext(
       '--force-upgrade updates packages',
       () async {
-        final command = UpdatePackagesCommand(verboseHelp: false);
+        //
+        expect(
+          Pubspec.parse(kFlutterToolsPubspecYaml).dependencies['test_api'],
+          HostedDependency(version: VersionConstraint.parse('0.7.4')),
+        );
+
+        expect(
+          Pubspec.parse(kFlutterWorkspacePubspecYaml).dependencies['test_api'],
+          HostedDependency(version: VersionConstraint.parse('0.7.4')),
+        );
+
+        final command = UpdatePackagesCommand(
+          toolContext: const DelegatingToolContext(),
+          verboseHelp: false,
+        );
         await createTestCommandRunner(command).run(<String>['update-packages', '--force-upgrade']);
         expect(
           pub.pubspecs[flutterSdk.absolute.path]!.first.dependencies,
           (Pubspec.parse(kFlutterWorkspacePubspecYaml)
                 ..dependencies['typed_data'] = HostedDependency(
                   version: VersionConstraint.parse('^1.1.1'),
+                )
+                ..dependencies['test_api'] = HostedDependency(
+                  version: VersionConstraint.parse('0.7.5'),
                 ))
               .dependencies,
         );
@@ -317,14 +338,9 @@ void main() {
           (Pubspec.parse(kFlutterToolsPubspecYaml)
                 ..dependencies['unified_analytics'] = HostedDependency(
                   version: VersionConstraint.parse('8.0.10'),
-                ))
-              .dependencies,
-        );
-        expect(
-          pub.pubspecs[widgetPreviewScaffold.absolute.path]!.first.dependencies,
-          (Pubspec.parse(kWidgetTestPubspecYaml)
-                ..dependencies['unified_analytics'] = HostedDependency(
-                  version: VersionConstraint.parse('8.0.10'),
+                )
+                ..dependencies['test_api'] = HostedDependency(
+                  version: VersionConstraint.parse('0.7.5'),
                 ))
               .dependencies,
         );
@@ -340,10 +356,12 @@ void main() {
     testUsingContext(
       '--cherry-pick-package',
       () async {
-        final command = UpdatePackagesCommand(verboseHelp: false);
-        await createTestCommandRunner(
-          command,
-        ).run(<String>['update-packages', '--cherry-pick=vector_math:2.0.9']);
+        final command = UpdatePackagesCommand(
+          toolContext: const DelegatingToolContext(),
+          verboseHelp: false,
+        );
+        await createTestCommandRunner(command)
+            .run(<String>['update-packages', '--cherry-pick=vector_math:2.0.9']);
         expect(
           pub.pubspecs[flutterSdk.absolute.path]!.first.dependencies,
           (Pubspec.parse(kFlutterWorkspacePubspecYaml)
@@ -365,10 +383,12 @@ void main() {
     testUsingContext(
       '--cherry-pick-package with caret',
       () async {
-        final command = UpdatePackagesCommand(verboseHelp: false);
-        await createTestCommandRunner(
-          command,
-        ).run(<String>['update-packages', '--cherry-pick=vector_math:^2.0.9']);
+        final command = UpdatePackagesCommand(
+          toolContext: const DelegatingToolContext(),
+          verboseHelp: false,
+        );
+        await createTestCommandRunner(command)
+            .run(<String>['update-packages', '--cherry-pick=vector_math:^2.0.9']);
         expect(
           pub.pubspecs[flutterSdk.absolute.path]!.first.dependencies,
           (Pubspec.parse(kFlutterWorkspacePubspecYaml)
@@ -390,10 +410,12 @@ void main() {
     testUsingContext(
       '--cherry-pick-package muliple',
       () async {
-        final command = UpdatePackagesCommand(verboseHelp: false);
-        await createTestCommandRunner(
-          command,
-        ).run(<String>['update-packages', '--cherry-pick=vector_math:^2.0.9,meta:1.0.5']);
+        final command = UpdatePackagesCommand(
+          toolContext: const DelegatingToolContext(),
+          verboseHelp: false,
+        );
+        await createTestCommandRunner(command)
+            .run(<String>['update-packages', '--cherry-pick=vector_math:^2.0.9,meta:1.0.5']);
         expect(
           pub.pubspecs[flutterSdk.absolute.path]!.first.dependencies,
           (Pubspec.parse(kFlutterWorkspacePubspecYaml)
@@ -418,8 +440,160 @@ void main() {
     testUsingContext(
       '--force-upgrade',
       () async {
-        final command = UpdatePackagesCommand(verboseHelp: false);
+        final command = UpdatePackagesCommand(
+          toolContext: const DelegatingToolContext(),
+          verboseHelp: false,
+        );
         await createTestCommandRunner(command).run(<String>['update-packages', '--force-upgrade']);
+      },
+      overrides: <Type, Generator>{
+        Pub: () => pub,
+        FileSystem: () => fileSystem,
+        ProcessManager: () => processManager,
+        Cache: () => Cache.test(processManager: processManager),
+        Logger: () => logger,
+      },
+    );
+
+    testUsingContext(
+      '--force-upgrade succeeds when flutter_tools has workspace subpackages and path dependencies',
+      () async {
+        const subpackagePubspecYaml = r'''
+name: flutter_tools_core
+description: Core utilities for flutter_tools.
+resolution: workspace
+
+environment:
+  sdk: ^3.7.0-0
+
+dependencies:
+  unified_analytics: 8.0.5
+
+# PUBSPEC CHECKSUM: a1b2c3
+''';
+        const extensionSubpackagePubspecYaml = r'''
+name: flutter_tools_extension
+description: Extension utilities for flutter_tools.
+resolution: workspace
+
+environment:
+  sdk: ^3.7.0-0
+
+dependencies:
+  unified_analytics: 8.0.5
+
+# PUBSPEC CHECKSUM: b2c3d4
+''';
+        const customSubpackagePubspecYaml = r'''
+name: flutter_tools_custom_pkg
+description: Custom package for flutter_tools.
+resolution: workspace
+
+environment:
+  sdk: ^3.7.0-0
+
+dependencies:
+  unified_analytics: 8.0.5
+
+# PUBSPEC CHECKSUM: c3d4e5
+''';
+        const flutterToolsWithWorkspacePubspecYaml = r'''
+name: flutter_tools
+description: Examples for flutter
+homepage: http://flutter.dev
+
+version: 1.0.0
+
+resolution: workspace
+
+environment:
+  sdk: '>=3.2.0-0 <4.0.0'
+  flutter: ">=2.5.0-6.0.pre.30 <3.0.0"
+
+workspace:
+  - packages/flutter_tools_core
+  - packages/flutter_tools_extension
+  - packages/custom_core_dir
+
+dependencies:
+  test_api: 0.7.4
+  flutter:
+    sdk: flutter
+  flutter_tools_core:
+    path: packages/flutter_tools_core
+  flutter_tools_extension:
+  flutter_tools_custom_pkg:
+
+  archive: 3.6.1 # THIS LINE IS AUTOGENERATED - TO UPDATE USE "flutter update-packages --force-upgrade"
+  unified_analytics: 8.0.5
+
+# PUBSPEC CHECKSUM: 6hijp0
+''';
+        final Directory coreSubpackageDir = flutterTools
+            .childDirectory('packages')
+            .childDirectory('flutter_tools_core');
+        coreSubpackageDir.childFile('pubspec.yaml')
+          ..createSync(recursive: true)
+          ..writeAsStringSync(subpackagePubspecYaml);
+
+        final Directory extensionSubpackageDir = flutterTools
+            .childDirectory('packages')
+            .childDirectory('flutter_tools_extension');
+        extensionSubpackageDir.childFile('pubspec.yaml')
+          ..createSync(recursive: true)
+          ..writeAsStringSync(extensionSubpackagePubspecYaml);
+
+        final Directory customSubpackageDir = flutterTools
+            .childDirectory('packages')
+            .childDirectory('custom_core_dir');
+        customSubpackageDir.childFile('pubspec.yaml')
+          ..createSync(recursive: true)
+          ..writeAsStringSync(customSubpackagePubspecYaml);
+
+        flutterTools
+            .childFile('pubspec.yaml')
+            .writeAsStringSync(flutterToolsWithWorkspacePubspecYaml);
+
+        final command = UpdatePackagesCommand(
+          toolContext: const DelegatingToolContext(),
+          verboseHelp: false,
+        );
+        await createTestCommandRunner(command)
+            .run(<String>['update-packages', '--force-upgrade', '--update-hashes']);
+
+        final File updatedFlutterToolsPubspec = flutterTools.childFile('pubspec.yaml');
+        final parsedToolsPubspec = Pubspec.parse(updatedFlutterToolsPubspec.readAsStringSync());
+        expect(parsedToolsPubspec.dependencies['flutter_tools_core'], isA<PathDependency>());
+        expect(
+          (parsedToolsPubspec.dependencies['flutter_tools_core']! as PathDependency).path,
+          'packages/flutter_tools_core',
+        );
+        expect(parsedToolsPubspec.dependencies.containsKey('flutter_tools_custom_pkg'), isTrue);
+        expect(
+          parsedToolsPubspec.dependencies['unified_analytics'],
+          HostedDependency(version: VersionConstraint.parse('8.0.10')),
+        );
+
+        final File updatedCorePubspec = coreSubpackageDir.childFile('pubspec.yaml');
+        final parsedCorePubspec = Pubspec.parse(updatedCorePubspec.readAsStringSync());
+        expect(
+          parsedCorePubspec.dependencies['unified_analytics'],
+          HostedDependency(version: VersionConstraint.parse('8.0.10')),
+        );
+
+        final File updatedExtensionPubspec = extensionSubpackageDir.childFile('pubspec.yaml');
+        final parsedExtensionPubspec = Pubspec.parse(updatedExtensionPubspec.readAsStringSync());
+        expect(
+          parsedExtensionPubspec.dependencies['unified_analytics'],
+          HostedDependency(version: VersionConstraint.parse('8.0.10')),
+        );
+
+        final File updatedCustomPubspec = customSubpackageDir.childFile('pubspec.yaml');
+        final parsedCustomPubspec = Pubspec.parse(updatedCustomPubspec.readAsStringSync());
+        expect(
+          parsedCustomPubspec.dependencies['unified_analytics'],
+          HostedDependency(version: VersionConstraint.parse('8.0.10')),
+        );
       },
       overrides: <Type, Generator>{
         Pub: () => pub,
@@ -433,7 +607,9 @@ void main() {
 }
 
 class _FakePub extends Fake implements Pub {
-  _FakePub();
+  _FakePub({required this.flutterTools});
+
+  final Directory flutterTools;
 
   Map<String, List<Pubspec>> pubspecs = <String, List<Pubspec>>{};
 
@@ -490,12 +666,20 @@ class _FakePub extends Fake implements Pub {
   }
 
   Pubspec _upgrade(List<String> arguments, {required FlutterProject project}) {
-    final String pubspec = project.pubspecFile.readAsStringSync();
-    project.pubspecFile.writeAsStringSync(
-      pubspec
-          .replaceFirst('typed_data: ^1.1.6', 'typed_data: ^1.1.1')
-          .replaceFirst('unified_analytics: ^8.0.5', 'unified_analytics: ^8.0.10'),
-    );
+    final String pubspec = project.pubspecFile
+        .readAsStringSync()
+        .replaceFirst('typed_data: ^1.1.6', 'typed_data: ^1.1.1')
+        .replaceFirst('unified_analytics: ^8.0.5', 'unified_analytics: ^8.0.10')
+        .replaceFirst(
+          'test_api: ^0.7.4',
+          // Set test_api to a newer version for flutter_tools to verify that the version in the
+          // updated flutter_tools pubspec is pinned to the same version as the framework.
+          //
+          // Regression test for https://github.com/flutter/flutter/issues/180503.
+          project.directory == flutterTools ? 'test_api: ^10.0.0' : 'test_api: ^0.7.5',
+        );
+    project.pubspecFile.writeAsStringSync(pubspec);
+
     final upgradedPubspec = Pubspec.parse(project.pubspecFile.readAsStringSync());
     for (final MapEntry<String, Dependency>(key: packageName, value: dependency) in [
       ...upgradedPubspec.dependencies.entries,

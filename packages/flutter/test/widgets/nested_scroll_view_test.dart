@@ -12,6 +12,7 @@ import 'package:flutter_test/flutter_test.dart';
 import 'package:leak_tracker_flutter_testing/leak_tracker_flutter_testing.dart';
 
 import '../rendering/rendering_tester.dart' show TestClipPaintingContext;
+import 'list_tile_tester.dart';
 
 class _CustomPhysics extends ClampingScrollPhysics {
   const _CustomPhysics({super.parent});
@@ -340,7 +341,7 @@ void main() {
               physics: const BouncingScrollPhysics(),
               itemCount: 15,
               itemBuilder: (BuildContext context, int index) {
-                return ListTile(
+                return TestListTile(
                   title: Text('Item $index'),
                   onTap: () {
                     tapped = true;
@@ -423,7 +424,7 @@ void main() {
               itemExtent: 56,
               itemCount: 15,
               itemBuilder: (BuildContext context, int index) {
-                return ListTile(
+                return TestListTile(
                   title: Text('Item $index'),
                   onTap: () {
                     tapped = true;
@@ -537,7 +538,7 @@ void main() {
               itemExtent: 56,
               itemCount: 15,
               itemBuilder: (BuildContext context, int index) {
-                return ListTile(
+                return TestListTile(
                   title: Text('Item $index'),
                   onTap: () {
                     tapped = true;
@@ -1007,7 +1008,7 @@ void main() {
                                       // This builder is called for each child.
                                       // In this example, we just number each list
                                       // item.
-                                      return ListTile(title: Text('Item $index'));
+                                      return TestListTile(title: Text('Item $index'));
                                     },
                                   ),
                                 ),
@@ -1101,7 +1102,9 @@ void main() {
     expect(find.text('Item 2'), findsOneWidget);
     expect(find.text('Item 0'), findsOneWidget);
     expect(
-      tester.getTopLeft(find.ancestor(of: find.text('Item 0'), matching: find.byType(ListTile))).dy,
+      tester
+          .getTopLeft(find.ancestor(of: find.text('Item 0'), matching: find.byType(TestListTile)))
+          .dy,
       tester.getBottomLeft(find.byType(AppBar)).dy + 8.0,
     );
     checkPhysicalLayer(elevation: 4);
@@ -1666,7 +1669,7 @@ void main() {
                       itemExtent: 50.0,
                       itemCount: 30,
                       itemBuilder: (BuildContext context, int index) =>
-                          ListTile(title: Text('Item $index')),
+                          TestListTile(title: Text('Item $index')),
                     ),
                   ],
                 );
@@ -2391,74 +2394,66 @@ void main() {
       );
     }
 
-    testWidgets(
-      'overscroll, hold for 0 velocity, and release',
-      (WidgetTester tester) async {
-        // Dragging into an overscroll and holding so that when released, the
-        // ballistic scroll activity has a 0 velocity.
-        final controller = ScrollController();
-        addTearDown(controller.dispose);
-        await tester.pumpWidget(buildBallisticTest(controller));
-        // Last item of the inner scroll view.
-        expect(find.text('Item 49'), findsNothing);
+    testWidgets('overscroll, hold for 0 velocity, and release', (WidgetTester tester) async {
+      // Dragging into an overscroll and holding so that when released, the
+      // ballistic scroll activity has a 0 velocity.
+      final controller = ScrollController();
+      addTearDown(controller.dispose);
+      await tester.pumpWidget(buildBallisticTest(controller));
+      // Last item of the inner scroll view.
+      expect(find.text('Item 49'), findsNothing);
 
-        // Scroll to bottom
-        await tester.fling(find.text('Item 3'), const Offset(0.0, -50.0), 10000.0);
-        await tester.pumpAndSettle();
+      // Scroll to bottom
+      await tester.fling(find.text('Item 3'), const Offset(0.0, -50.0), 10000.0);
+      await tester.pumpAndSettle();
 
-        // End of list
-        expect(find.text('Item 49'), findsOneWidget);
-        expect(tester.getCenter(find.text('Item 49')).dy, equals(585.0));
+      // End of list
+      expect(find.text('Item 49'), findsOneWidget);
+      expect(tester.getCenter(find.text('Item 49')).dy, equals(585.0));
 
-        // Overscroll, dragging like this will release with 0 velocity.
-        await tester.drag(find.text('Item 49'), const Offset(0.0, -50.0));
-        await tester.pump();
-        // If handled correctly, the last item should still be visible and
-        // progressing back down to the bottom edge, instead of jumping further
-        // up the list and out of view.
-        expect(find.text('Item 49'), findsOneWidget);
-        await tester.pumpAndSettle();
-        expect(tester.getCenter(find.text('Item 49')).dy, equals(585.0));
-      },
-      variant: const TargetPlatformVariant(<TargetPlatform>{TargetPlatform.iOS}),
-    );
+      // Overscroll, dragging like this will release with 0 velocity.
+      await tester.drag(find.text('Item 49'), const Offset(0.0, -50.0));
+      await tester.pump();
+      // If handled correctly, the last item should still be visible and
+      // progressing back down to the bottom edge, instead of jumping further
+      // up the list and out of view.
+      expect(find.text('Item 49'), findsOneWidget);
+      await tester.pumpAndSettle();
+      expect(tester.getCenter(find.text('Item 49')).dy, equals(585.0));
+    }, variant: const TargetPlatformVariant(<TargetPlatform>{TargetPlatform.iOS}));
 
-    testWidgets(
-      'overscroll, release, and tap',
-      (WidgetTester tester) async {
-        // Tapping while an inner ballistic scroll activity is in progress will
-        // trigger a secondary ballistic scroll activity with a 0 velocity.
-        final controller = ScrollController();
-        addTearDown(controller.dispose);
-        await tester.pumpWidget(buildBallisticTest(controller));
-        // Last item of the inner scroll view.
-        expect(find.text('Item 49'), findsNothing);
+    testWidgets('overscroll, release, and tap', (WidgetTester tester) async {
+      // Tapping while an inner ballistic scroll activity is in progress will
+      // trigger a secondary ballistic scroll activity with a 0 velocity.
+      final controller = ScrollController();
+      addTearDown(controller.dispose);
+      await tester.pumpWidget(buildBallisticTest(controller));
+      // Last item of the inner scroll view.
+      expect(find.text('Item 49'), findsNothing);
 
-        // Scroll to bottom
-        await tester.fling(find.text('Item 3'), const Offset(0.0, -50.0), 10000.0);
-        await tester.pumpAndSettle();
+      // Scroll to bottom
+      await tester.fling(find.text('Item 3'), const Offset(0.0, -50.0), 10000.0);
+      await tester.pumpAndSettle();
 
-        // End of list
-        expect(find.text('Item 49'), findsOneWidget);
-        expect(tester.getCenter(find.text('Item 49')).dy, equals(585.0));
+      // End of list
+      expect(find.text('Item 49'), findsOneWidget);
+      expect(tester.getCenter(find.text('Item 49')).dy, equals(585.0));
 
-        // Fling again to trigger first ballistic activity.
-        await tester.fling(find.text('Item 48'), const Offset(0.0, -50.0), 10000.0);
-        await tester.pump();
+      // Fling again to trigger first ballistic activity.
+      await tester.fling(find.text('Item 48'), const Offset(0.0, -50.0), 10000.0);
+      await tester.pump();
 
-        // Tap after releasing the overscroll to trigger secondary inner ballistic
-        // scroll activity with 0 velocity.
-        await tester.tap(find.text('Item 49'));
-        await tester.pumpAndSettle();
+      // Tap after releasing the overscroll to trigger secondary inner ballistic
+      // scroll activity with 0 velocity.
+      await tester.tap(find.text('Item 49'));
+      await tester.pumpAndSettle();
 
-        // If handled correctly, the ballistic scroll activity should finish
-        // closing out the overscrolled area, with the last item visible at the
-        // bottom.
-        expect(find.text('Item 49'), findsOneWidget);
-        expect(tester.getCenter(find.text('Item 49')).dy, equals(585.0));
-      },
-      variant: const TargetPlatformVariant(<TargetPlatform>{TargetPlatform.iOS}),
-    );
+      // If handled correctly, the ballistic scroll activity should finish
+      // closing out the overscrolled area, with the last item visible at the
+      // bottom.
+      expect(find.text('Item 49'), findsOneWidget);
+      expect(tester.getCenter(find.text('Item 49')).dy, equals(585.0));
+    }, variant: const TargetPlatformVariant(<TargetPlatform>{TargetPlatform.iOS}));
   });
 
   // Regression test for https://github.com/flutter/flutter/issues/63978
@@ -2711,7 +2706,7 @@ void main() {
                     itemExtent: 48.0,
                     itemCount: 30,
                     itemBuilder: (BuildContext context, int index) {
-                      return ListTile(title: Text('Item $index'));
+                      return TestListTile(title: Text('Item $index'));
                     },
                   ),
                 ),
@@ -2767,7 +2762,7 @@ void main() {
                       itemExtent: 48.0,
                       itemCount: 30,
                       itemBuilder: (BuildContext context, int index) {
-                        return ListTile(title: Text('Item $index'));
+                        return TestListTile(title: Text('Item $index'));
                       },
                     ),
                   ),
@@ -2821,7 +2816,7 @@ void main() {
                       itemExtent: 50.0,
                       itemCount: 30,
                       itemBuilder: (BuildContext context, int index) =>
-                          ListTile(title: Text('Item $index')),
+                          TestListTile(title: Text('Item $index')),
                     ),
                   ],
                 );
@@ -2909,7 +2904,7 @@ void main() {
                       itemExtent: 50.0,
                       itemCount: 30,
                       itemBuilder: (BuildContext context, int index) =>
-                          ListTile(title: Text('Item $index')),
+                          TestListTile(title: Text('Item $index')),
                     ),
                   ],
                 );
@@ -3004,6 +2999,107 @@ void main() {
     await tester.pumpWidget(buildApp(nested: true));
   });
 
+  testWidgets('NestedScrollView does not crash when a header sliver shrinks mid-fling', (
+    WidgetTester tester,
+  ) async {
+    // Regression test for https://github.com/flutter/flutter/issues/191112.
+    //
+    // A header sliver whose extent reacts to the scroll direction (e.g. a
+    // SliverAppBar's expandedHeight collapsing on scroll down, reproduced
+    // here with a plain SliverPersistentHeader to keep this widgets-layer
+    // test free of material.dart) can shrink or grow while a fling is in
+    // flight. That leaves the outer position transiently outside
+    // [minScrollExtent, maxScrollExtent] until the next layout catches up,
+    // which used to trip an assertion in `_NestedScrollCoordinator._getMetrics`.
+    final scrolledDown = ValueNotifier<bool>(false);
+    addTearDown(scrolledDown.dispose);
+    final key = GlobalKey<NestedScrollViewState>();
+
+    await tester.pumpWidget(
+      Directionality(
+        textDirection: TextDirection.ltr,
+        child: NotificationListener<UserScrollNotification>(
+          onNotification: (UserScrollNotification notification) {
+            switch (notification.direction) {
+              case ScrollDirection.forward:
+                scrolledDown.value = false;
+              case ScrollDirection.reverse:
+                scrolledDown.value = true;
+              case ScrollDirection.idle:
+                break;
+            }
+            return false;
+          },
+          child: NestedScrollView(
+            key: key,
+            headerSliverBuilder: (BuildContext context, bool innerBoxIsScrolled) {
+              return <Widget>[
+                SliverOverlapAbsorber(
+                  handle: NestedScrollView.sliverOverlapAbsorberHandleFor(context),
+                  sliver: ValueListenableBuilder<bool>(
+                    valueListenable: scrolledDown,
+                    builder: (BuildContext context, bool down, Widget? child) {
+                      return SliverPersistentHeader(
+                        pinned: true,
+                        delegate: _ShrinkingHeaderDelegate(down ? 80.0 : 340.0),
+                      );
+                    },
+                  ),
+                ),
+              ];
+            },
+            body: Builder(
+              builder: (BuildContext context) {
+                return CustomScrollView(
+                  physics: const ClampingScrollPhysics(),
+                  slivers: <Widget>[
+                    SliverOverlapInjector(
+                      handle: NestedScrollView.sliverOverlapAbsorberHandleFor(context),
+                    ),
+                    SliverList(
+                      delegate: SliverChildBuilderDelegate(
+                        (BuildContext context, int i) => TestListTile(title: Text('Item $i')),
+                        childCount: 40,
+                      ),
+                    ),
+                  ],
+                );
+              },
+            ),
+          ),
+        ),
+      ),
+    );
+
+    final Finder scrollable = find.byType(NestedScrollView);
+
+    void expectOuterPositionInRange() {
+      final ScrollPosition outer = key.currentState!.outerController.position;
+      expect(
+        outer.pixels,
+        inInclusiveRange(outer.minScrollExtent, outer.maxScrollExtent),
+        reason:
+            'outer position should settle back within range, not stay stuck '
+            'at a stale value from before the header sliver resized',
+      );
+    }
+
+    // Fling down hard: the header collapses (340 -> 80) while the fling is
+    // still carrying the outer position computed from the old, larger extent.
+    await tester.fling(scrollable, const Offset(0, -400), 3000);
+    await tester.pump();
+    await tester.pump(const Duration(milliseconds: 500));
+    expect(tester.takeException(), isNull);
+    expectOuterPositionInRange();
+
+    // Fling back up: the header re-expands (80 -> 340) under the same conditions.
+    await tester.fling(scrollable, const Offset(0, 400), 3000);
+    await tester.pump();
+    await tester.pump(const Duration(milliseconds: 500));
+    expect(tester.takeException(), isNull);
+    expectOuterPositionInRange();
+  });
+
   testWidgets('SliverOverlapInjector asserts when there is no SliverOverlapAbsorber', (
     WidgetTester tester,
   ) async {
@@ -3072,13 +3168,13 @@ void main() {
                     ),
                     PinnedHeaderSliver(
                       key: pinnedHeaderSliverKey,
-                      child: const ListTile(title: Text('Pinned Header')),
+                      child: const TestListTile(title: Text('Pinned Header')),
                     ),
                     SliverFixedExtentList.builder(
                       itemExtent: 50.0,
                       itemCount: 30,
                       itemBuilder: (BuildContext context, int index) =>
-                          ListTile(title: Text('Item $index')),
+                          TestListTile(title: Text('Item $index')),
                     ),
                   ],
                 );
@@ -3380,7 +3476,7 @@ void main() {
                   sliver: SliverList.builder(
                     itemCount: 30,
                     itemBuilder: (BuildContext context, int index) {
-                      return ListTile(title: Text('Item $index'));
+                      return TestListTile(title: Text('Item $index'));
                     },
                   ),
                 ),
@@ -3421,7 +3517,7 @@ void main() {
 
     final Finder finder = find.text('Item 14', skipOffstage: false);
     final Finder findAny = find
-        .descendant(of: find.byType(SliverList), matching: find.byType(ListTile))
+        .descendant(of: find.byType(SliverList), matching: find.byType(TestListTile))
         .first;
 
     Future<void> scroll(VerticalDirection direction) async {
@@ -3477,6 +3573,23 @@ void main() {
       areCreateAndDispose,
     );
   });
+
+  testWidgets('NestedScrollView does not crash at zero area', (WidgetTester tester) async {
+    await tester.pumpWidget(
+      Directionality(
+        textDirection: TextDirection.ltr,
+        child: Center(
+          child: SizedBox.shrink(
+            child: NestedScrollView(
+              headerSliverBuilder: (_, _) => [const SliverToBoxAdapter(child: Text('Y'))],
+              body: const Text('X'),
+            ),
+          ),
+        ),
+      ),
+    );
+    expect(tester.getSize(find.byType(NestedScrollView)), Size.zero);
+  });
 }
 
 double appBarHeight(WidgetTester tester) =>
@@ -3498,6 +3611,29 @@ class TestHeader extends SliverPersistentHeaderDelegate {
 
   @override
   bool shouldRebuild(TestHeader oldDelegate) => false;
+}
+
+// A pinned header with a fixed minExtent (like a SliverAppBar's toolbar
+// height) and a maxExtent that can change between rebuilds (like a
+// SliverAppBar's expandedHeight reacting to scroll direction), without
+// depending on material.dart. minExtent staying below maxExtent in every
+// state is what gives the header an actual collapse range to traverse.
+class _ShrinkingHeaderDelegate extends SliverPersistentHeaderDelegate {
+  const _ShrinkingHeaderDelegate(this.maxExtent);
+
+  @override
+  double get minExtent => 56.0;
+
+  @override
+  final double maxExtent;
+
+  @override
+  Widget build(BuildContext context, double shrinkOffset, bool overlapsContent) {
+    return const SizedBox.expand();
+  }
+
+  @override
+  bool shouldRebuild(_ShrinkingHeaderDelegate oldDelegate) => maxExtent != oldDelegate.maxExtent;
 }
 
 class _TestLayoutExtentIsNegative extends StatelessWidget {

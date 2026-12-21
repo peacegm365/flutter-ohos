@@ -6,6 +6,7 @@
 */
 
 import 'package:process/process.dart';
+import 'package:flutter_tools_core/flutter_tools_core.dart';
 
 import '../base/context.dart';
 import '../base/file_system.dart';
@@ -74,21 +75,20 @@ class OhosValidator extends DoctorValidator {
   final bool isWindows = globals.platform.isWindows;
 
   @override
-  Future<ValidationResult> validate() async {
+  Future<ValidationResult> validateImpl() async {
     ValidationType validationType = ValidationType.success;
     final List<ValidationMessage> messages = <ValidationMessage>[];
 
     /// check ohos sdk exist and version correct
     if (HarmonySdk.locateHarmonySdk() != null ) {
-      messages.add(ValidationMessage(_userMessages.ohosSdkVersion(_hosSdk!)));
+      messages.add(ValidationMessage('HarmonyOS SDK: ${_hosSdk!.sdkPath}'));
     } else {
       validationType = ValidationType.missing;
       if (_hosSdk != null) {
-        messages.add(ValidationMessage.error(
-            _userMessages.ohosSdkMissing((_hosSdk?.sdkPath) ?? '')));
+        messages.add(ValidationMessage.error('HarmonyOS SDK was not found at ${_hosSdk!.sdkPath}.'));
       }
       messages
-          .add(ValidationMessage.error(_userMessages.hosSdkInstallation()));
+          .add(ValidationMessage.error('Install the HarmonyOS SDK and set OHOS_SDK_HOME.'));
     }
 
     /// check ohpm
@@ -96,10 +96,10 @@ class OhosValidator extends DoctorValidator {
     final String? ohpmVersionString = ohpmVersion?.description;
     if (ohpmVersionString == null) {
       validationType = ValidationType.missing;
-      messages.add(ValidationMessage.error(_userMessages.ohpmMissing()));
+      messages.add(ValidationMessage.error('ohpm was not found in PATH.'));
     } else {
       messages
-          .add(ValidationMessage(_userMessages.ohpmVersion(ohpmVersionString)));
+          .add(ValidationMessage('ohpm $ohpmVersionString'));
     }
 
     /// check node
@@ -107,10 +107,10 @@ class OhosValidator extends DoctorValidator {
     final String? nodeVersionString = nodeVersion?.description;
     if (nodeVersionString == null) {
       validationType = ValidationType.missing;
-      messages.add(ValidationMessage.error(_userMessages.nodeMissing()));
+      messages.add(ValidationMessage.error('Node.js was not found in PATH.'));
     } else {
       messages
-          .add(ValidationMessage(_userMessages.nodeVersion(nodeVersionString)));
+          .add(ValidationMessage('Node.js $nodeVersionString'));
     }
 
     /// check hvigorw
@@ -123,10 +123,10 @@ class OhosValidator extends DoctorValidator {
     final String? hvigorPathString = hvigorPath?.description;
     if (hvigorPathString == null) {
       validationType = ValidationType.missing;
-      messages.add(ValidationMessage.error(_userMessages.hvigorwMissing()));
+      messages.add(ValidationMessage.error('hvigorw was not found in PATH.'));
     } else {
       messages
-          .add(ValidationMessage(_userMessages.hvigorwPath(hvigorPathString)));
+          .add(ValidationMessage('hvigorw: $hvigorPathString'));
     }
     return ValidationResult(validationType, messages);
   }
@@ -151,8 +151,4 @@ class OhosValidator extends DoctorValidator {
     return _VersionInfo(firstLine);
   }
 
-  @override
-  Future<ValidationResult> validateImpl() async {
-    return super.validate();
-  }
 }

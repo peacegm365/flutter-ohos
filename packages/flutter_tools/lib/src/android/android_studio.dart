@@ -5,6 +5,8 @@
 /// @docImport 'java.dart';
 library;
 
+import 'package:meta/meta.dart';
+
 import '../base/common.dart';
 import '../base/file_system.dart';
 import '../base/io.dart';
@@ -14,6 +16,17 @@ import '../base/version.dart';
 import '../convert.dart';
 import '../globals.dart' as globals;
 import '../ios/plist_parser.dart';
+
+@visibleForTesting
+const String kSpotlightMdfindCommand =
+    r'( '
+    r'  for ((i = 0; i < 30; i++)); do '
+    r'    sleep .1; '
+    r'    kill -0 $$ || exit 0; '
+    r'  done; '
+    r'  kill -9 $$; '
+    r') 2>/dev/null & '
+    'exec mdfind \'kMDItemCFBundleIdentifier="com.google.android.studio*"\'';
 
 const _androidStudioTitle = 'Android Studio';
 const _androidStudioId = 'AndroidStudio';
@@ -170,11 +183,20 @@ class AndroidStudio {
       return presetPluginsPath!;
     }
 
-    // TODO(andrewkolos): This is a bug. We shouldn't treat an unknown
-    // version as equivalent to 0.0.
-    // See https://github.com/flutter/flutter/issues/121468.
-    final int major = version?.major ?? 0;
-    final int minor = version?.minor ?? 0;
+    // JetBrains Toolbox writes plugins to a sibling directory with a ".plugins" suffix.
+    if (!globals.platform.isMacOS) {
+      final toolboxPluginsPath = '$directory.plugins';
+      if (globals.fs.directory(toolboxPluginsPath).existsSync()) {
+        return toolboxPluginsPath;
+      }
+    }
+
+    if (version == null) {
+      return null;
+    }
+
+    final int major = version!.major;
+    final int minor = version!.minor;
     final String? homeDirPath = globals.fsUtils.homeDirPath;
     if (homeDirPath == null) {
       return null;
@@ -198,13 +220,6 @@ class AndroidStudio {
         );
       }
     } else {
-      // JetBrains Toolbox write plugins here
-      final toolboxPluginsPath = '$directory.plugins';
-
-      if (globals.fs.directory(toolboxPluginsPath).existsSync()) {
-        return toolboxPluginsPath;
-      }
-
       if (major >= 4 && minor >= 1 && globals.platform.isLinux) {
         return globals.fs.path.join(
           homeDirPath,
@@ -320,13 +335,22 @@ class AndroidStudio {
     }
 
     // Query Spotlight for unexpected installation locations.
+    // Spotlight (mds_stores/mdworker) can become unresponsive or hang during heavy indexing on macOS.
+    // Wrap mdfind in a shell execution with a 3-second timeout to prevent flutter doctor
+    // and flutter daemon from hanging indefinitely (https://github.com/flutter/flutter/issues/189177).
     var spotlightQueryResult = '';
     try {
       final ProcessResult spotlightResult = globals.processManager.runSync(<String>[
-        'mdfind',
+        'sh',
+        '-c',
         // com.google.android.studio, com.google.android.studio-EAP
-        'kMDItemCFBundleIdentifier="com.google.android.studio*"',
+        kSpotlightMdfindCommand,
       ]);
+      if (spotlightResult.exitCode != 0) {
+        globals.printTrace(
+          'Spotlight mdfind query failed or timed out with exit code ${spotlightResult.exitCode}',
+        );
+      }
       spotlightQueryResult = spotlightResult.stdout as String;
     } on ProcessException {
       // The Spotlight query is a nice-to-have, continue checking known installation locations.

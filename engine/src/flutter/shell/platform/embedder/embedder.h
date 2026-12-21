@@ -31,6 +31,8 @@
 // - Instead of array of structures, prefer array of pointers to structures.
 //   This ensures that array indexing does not break if members are added
 //   to the structure.
+// - Structures documented as frozen must not have members added. Introduce a
+//   new versioned structure instead.
 //
 // These changes are allowed:
 // - Adding new struct members at the end of a structure as long as the struct
@@ -107,6 +109,13 @@ typedef enum {
   kFlutterAccessibilityFeatureOnOffSwitchLabels = 1 << 6,
   /// Indicate the platform does not support announcements.
   kFlutterAccessibilityFeatureNoAnnounce = 1 << 7,
+  /// Indicate the platform disallows auto-playing animated images.
+  kFlutterAccessibilityFeatureNoAutoPlayAnimatedImages = 1 << 8,
+  /// Indicate the platform disallows auto-playing videos.
+  kFlutterAccessibilityFeatureNoAutoPlayVideos = 1 << 9,
+  /// Request to show deterministic (non-blinking) cursor in editable text
+  /// fields.
+  kFlutterAccessibilityFeatureDeterministicCursor = 1 << 10,
 } FlutterAccessibilityFeature;
 
 /// The set of possible actions that can be conveyed to a semantics node.
@@ -385,6 +394,7 @@ typedef struct _FlutterEngine* FLUTTER_API_SYMBOL(FlutterEngine);
 /// opaque to the engine; the engine does not interpret view IDs in any way.
 typedef int64_t FlutterViewId;
 
+// Frozen because adding members would break the ABI of `FlutterSemanticsNode`.
 typedef struct {
   /// horizontal scale factor
   double scaleX;
@@ -638,6 +648,9 @@ typedef struct {
 } FlutterUIntSize;
 
 /// A structure to represent a rectangle.
+///
+// Frozen because adding members would break the ABI of `FlutterSemanticsNode`
+// and `FlutterDamage`.
 typedef struct {
   double left;
   double top;
@@ -646,6 +659,8 @@ typedef struct {
 } FlutterRect;
 
 /// A structure to represent a 2D point.
+///
+// Frozen because adding members would break the ABI of `FlutterLayer`.
 typedef struct {
   double x;
   double y;
@@ -661,6 +676,8 @@ typedef struct {
 } FlutterRoundedRect;
 
 /// A structure to represent a damage region.
+///
+// Frozen because adding members would break the ABI of `FlutterPresentInfo`.
 typedef struct {
   /// The size of this struct. Must be sizeof(FlutterDamage).
   size_t struct_size;
@@ -952,6 +969,38 @@ typedef bool (*FlutterVulkanPresentCallback)(
     const FlutterVulkanImage* /* image */);
 
 typedef struct {
+  /// The size of this struct. Must be sizeof(FlutterVulkanExternalTexture).
+  size_t struct_size;
+  /// Handle to the VkImage that is owned by the embedder. The engine will
+  /// sample from this image during composition. The VkImage must be in the
+  /// VK_IMAGE_LAYOUT_SHADER_READ_ONLY_OPTIMAL layout when provided to the
+  /// engine.
+  FlutterVulkanImageHandle image;
+  /// The VkFormat of the image (for example: VK_FORMAT_R8G8B8A8_UNORM).
+  uint32_t format;
+  /// User data to be returned on the invocation of the destruction callback.
+  void* user_data;
+  /// Callback invoked (on an engine managed thread) that asks the embedder to
+  /// collect the texture. This is optional and can be null.
+  VoidCallback destruction_callback;
+  /// Optional parameters for texture height/width, default is 0, non-zero means
+  /// the texture has the specified width/height.
+  /// Physical width of the texture.
+  size_t width;
+  /// Physical height of the texture.
+  size_t height;
+} FlutterVulkanExternalTexture;
+
+/// Callback to provide an external texture for a given texture_id.
+/// See: external_texture_frame_callback.
+typedef bool (*FlutterVulkanTextureFrameCallback)(
+    void* /* user data */,
+    int64_t /* texture identifier */,
+    size_t /* width */,
+    size_t /* height */,
+    FlutterVulkanExternalTexture* /* texture out */);
+
+typedef struct {
   /// The size of this struct. Must be sizeof(FlutterVulkanRendererConfig).
   size_t struct_size;
 
@@ -1014,7 +1063,13 @@ typedef struct {
   /// without any additional synchronization.
   /// Not used if a FlutterCompositor is supplied in FlutterProjectArgs.
   FlutterVulkanPresentCallback present_image_callback;
-
+  /// When the embedder specifies that a texture has a frame available, the
+  /// engine will call this method (on an internal engine managed thread) so
+  /// that external texture details can be supplied to the engine for subsequent
+  /// composition. Prior to returning from this callback, the embedder must
+  /// perform a host sync, and so the engine can sample the VkImage without any
+  /// additional synchronization.
+  FlutterVulkanTextureFrameCallback external_texture_frame_callback;
 } FlutterVulkanRendererConfig;
 
 typedef struct {
@@ -1067,6 +1122,29 @@ typedef struct {
   FlutterEngineDisplayId display_id;
   /// The view that this event is describing.
   int64_t view_id;
+  /// If `true`, the window has size constraints.
+  /// If `false`, the constraint values are ignored.
+  bool has_constraints;
+  /// Minimum physical width of the window.
+  ///
+  /// If |has_constraints| is `true`, this must be less than or equal to
+  /// |max_width_constraint| and |width|.
+  size_t min_width_constraint;
+  /// Minimum physical height of the window.
+  ///
+  /// If |has_constraints| is `true`, this must be less than or equal to
+  /// |max_height_constraint| and |height|.
+  size_t min_height_constraint;
+  /// Maximum physical width of the window.
+  ///
+  /// If |has_constraints| is `true`, this must be greater than or equal to
+  /// |min_width_constraint| and |width|.
+  size_t max_width_constraint;
+  /// Maximum physical height of the window.
+  ///
+  /// If |has_constraints| is `true`, this must be greater than or equal to
+  /// |min_height_constraint| and |height|.
+  size_t max_height_constraint;
 } FlutterWindowMetricsEvent;
 
 typedef struct {
@@ -1281,6 +1359,7 @@ typedef enum {
   kFlutterPointerDeviceKindTouch,
   kFlutterPointerDeviceKindStylus,
   kFlutterPointerDeviceKindTrackpad,
+  kFlutterPointerDeviceKindInvertedStylus,
 } FlutterPointerDeviceKind;
 
 /// Flags for the `buttons` field of `FlutterPointerEvent` when `device_kind`
@@ -1294,6 +1373,21 @@ typedef enum {
   /// If a mouse has more than five buttons, send higher bit shifted values
   /// corresponding to the button number: 1 << 5 for the 6th, etc.
 } FlutterPointerMouseButtons;
+
+/// Flags for the `buttons` field of `FlutterPointerEvent` when `device_kind`
+/// is `kFlutterPointerDeviceKindStylus` or
+/// `kFlutterPointerDeviceKindInvertedStylus`.
+typedef enum {
+  /// Whether the stylus has contact with the screen.
+  /// This matches the framework's `kStylusContact`.
+  kFlutterPointerButtonStylusContact = 1 << 0,
+  /// Whether the stylus's primary button is pressed.
+  /// This matches the framework's `kPrimaryStylusButton`.
+  kFlutterPointerButtonStylusPrimary = 1 << 1,
+  /// Whether the stylus's secondary button is pressed.
+  /// This matches the framework's `kSecondaryStylusButton`.
+  kFlutterPointerButtonStylusSecondary = 1 << 2,
+} FlutterPointerStylusButtons;
 
 /// The type of a pointer signal.
 typedef enum {
@@ -1330,6 +1424,7 @@ typedef struct {
   /// correct buttons.
   FlutterPointerDeviceKind device_kind;
   /// The buttons currently pressed, if any.
+  /// See `FlutterPointerMouseButtons` or `FlutterPointerStylusButtons`.
   int64_t buttons;
   /// The x offset of the pan/zoom in physical pixels.
   double pan_x;
@@ -1341,6 +1436,14 @@ typedef struct {
   double rotation;
   /// The identifier of the view that received the pointer event.
   FlutterViewId view_id;
+  /// The pressure of the current pointer, where 0.0 is the default value.
+  double pressure;
+  /// The minimum bound of the pressure of the current pointer, where 0.0 is the
+  /// default minimum bound.
+  double pressure_min;
+  /// The maximum bound of the pressure of the current pointer, where 0.0 is the
+  /// default maximum bound.
+  double pressure_max;
 } FlutterPointerEvent;
 
 typedef enum {
@@ -1527,6 +1630,9 @@ typedef struct {
 ///                 ABI compatibility for existing users, no new fields will be
 ///                 added to this struct. New fields will continue to be added
 ///                 to `FlutterSemanticsNode2`.
+///
+// Frozen because adding members would break the ABI of
+// `FlutterSemanticsUpdate`.
 typedef struct {
   /// The size of this struct. Must be sizeof(FlutterSemanticsNode).
   size_t struct_size;
@@ -1734,6 +1840,9 @@ extern const int32_t kFlutterSemanticsCustomActionIdBatchEnd;
 ///                 preserve ABI compatility for existing users, no new fields
 ///                 will be added to this struct. New fields will continue to
 ///                 be added to `FlutterSemanticsCustomAction2`.
+///
+// Frozen because adding members would break the ABI of
+// `FlutterSemanticsUpdate`.
 typedef struct {
   /// The size of the struct. Must be sizeof(FlutterSemanticsCustomAction).
   size_t struct_size;
@@ -2763,6 +2872,10 @@ typedef struct {
   /// `PlatformDispatcher.instance.engineId`. Can be used in native code to
   /// retrieve the engine instance that is running the Dart code.
   int64_t engine_id;
+
+  /// If true, the engine will decode images in wide gamut color spaces
+  /// (Display P3) when supported. If false, images are decoded to sRGB.
+  bool enable_wide_gamut;
 } FlutterProjectArgs;
 
 typedef struct {

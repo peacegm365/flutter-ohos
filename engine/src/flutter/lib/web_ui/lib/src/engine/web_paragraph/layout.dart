@@ -9,6 +9,7 @@ import 'package:ui/ui.dart' as ui;
 
 import '../canvaskit/canvaskit_api.dart';
 import '../dom.dart';
+import '../view_embedder/style_manager.dart';
 import 'bidi.dart';
 import 'code_unit_flags.dart';
 import 'debug.dart';
@@ -23,6 +24,7 @@ class TextLayout {
 
   final WebParagraph paragraph;
 
+  static const epsilon = 0.001;
   bool _isFirstLayout = true;
 
   late final AllCodeUnitFlags codeUnitFlags;
@@ -38,10 +40,12 @@ class TextLayout {
   int? _ellipsisBidiLevel;
 
   void performLayout(double width) {
-    // TODO(jlavrova): I suggest with go with the general code flow for an empty text
+    // TODO(jlavrova): IMPLEMENT:
+    // I suggest with go with the general code flow for an empty text
     /*
     if (paragraph.text.isEmpty) {
-      // TODO(mdebbar): We need to populate at least `height` here.
+      // TODO(mdebbar): IMPLEMENT:
+      // We need to populate at least `height` here.
       // I think we may need to ensure there's at least one span. The span's style should match the
       // last effective style when `build()` is called.
       //
@@ -50,8 +54,10 @@ class TextLayout {
       return;
     }
     */
-    // TODO(jlavrova): Skip layout if `width` is the same as the last layout.
-    // TODO(jlavrova): Skip layout if `width` is greater than `maxIntrinsicWidth`.
+    // TODO(jlavrova): IMPLEMENT:
+    // Skip layout if `width` is the same as the last layout.
+    // TODO(jlavrova): IMPLEMENT:
+    // Skip layout if `width` is greater than `maxIntrinsicWidth`.
 
     // Some things are only computed once, and reused in future layouts.
     if (_isFirstLayout) {
@@ -66,21 +72,25 @@ class TextLayout {
     // Wrapping text into lines is required on every layout.
     wrapText(width);
     formatLines(width);
+
+    if (paragraph.text.isNotEmpty) {
+      // When the paragraph is empty, instead of setting the bounds to a zero rect, we let it unset.
+      // This will make it easy to detect when there's a bug in our painting pipeline that's trying
+      // to paint an empty paragraph.
+
+      // Calculate the actual paint bounds of the paragraph.
+      _calculatePaintBounds();
+    }
+
+    // TODO(jlavrova): Optimize. If lines are the same as the previous layout, we don't need to
+    // clear the paint cache.
+    paragraph.clearPaintCache();
   }
 
   void calculateStrutMetrics() {
     if (paragraph.paragraphStyle.strutStyle != null) {
       paragraph.paragraphStyle.strutStyle?.calculateMetrics();
     }
-  }
-
-  ui.TextDirection _detectTextDirection(ClusterRange clusterRange) {
-    for (final BidiRun bidiRun in bidiRuns) {
-      if (bidiRun.clusterRange.overlapsWith(clusterRange.start, clusterRange.end)) {
-        return bidiRun.bidiLevel.isEven ? ui.TextDirection.ltr : ui.TextDirection.rtl;
-      }
-    }
-    return paragraph.paragraphStyle.textDirection;
   }
 
   void extractTextClusters() {
@@ -99,6 +109,8 @@ class TextLayout {
     }
 
     // One more dummy element in the end to avoid extra checks
+    // For empty space we need to keep this empty span -
+    // it has some metrics (like ascent/descent) that we need to keep
     final emptySpan = TextSpan(
       start: paragraph.text.length,
       end: paragraph.text.length,
@@ -141,15 +153,11 @@ class TextLayout {
       paragraph.paragraphStyle.textDirection,
     );
 
-    WebParagraphDebug.log('Bidis ${paragraph.paragraphStyle.textDirection}:${regions.length}');
     for (final region in regions) {
       // Regions operate in text indexes, not cluster indexes (one cluster can contain several text points)
       // We need to convert one into another
       final ClusterRange clusterRange = _mapping.toClusterRange(region.start, region.end);
       final run = BidiRun(clusterRange, region.level);
-      WebParagraphDebug.log(
-        'region ${region.level.isEven ? 'ltr' : 'rtl'} [${region.start}:${region.end}) => $clusterRange',
-      );
       bidiRuns.add(run);
     }
   }
@@ -176,6 +184,9 @@ class TextLayout {
       paragraph.longestLine = double.negativeInfinity;
       paragraph.maxLineWidthWithTrailingSpaces = double.negativeInfinity;
       paragraph.height = _mapping._clusters.last.advance.height;
+      // This is not 100% correct but we have no text to measure the baselines from
+      paragraph.alphabeticBaseline = _mapping._clusters.first.advance.height;
+      paragraph.ideographicBaseline = _mapping._clusters.first.advance.height;
       return;
     }
 
@@ -187,18 +198,33 @@ class TextLayout {
     paragraph.longestLine = wrapper.longestLine;
     paragraph.maxLineWidthWithTrailingSpaces = wrapper.maxLineWidthWithTrailingSpaces;
     paragraph.height = wrapper.height;
+    // It's exactly how it's implemented in SkParagraph
+    // but it only makes sense if we have one line
+    paragraph.alphabeticBaseline = lines.first.fontBoundingBoxAscent;
+    paragraph.ideographicBaseline = lines.first.height;
+    // We only know now which line is the last and we need this information for later
+    if (lines.isNotEmpty) {
+      lines.last.lastLine = true;
+    }
   }
 
   double addLine(
-    ClusterRange contentRange,
-    ClusterRange whitespaceRange,
-    bool hardLineBreak,
-    double top,
-  ) {
-    assert(contentRange.end == whitespaceRange.start);
+    ClusterRange contentClusterRange,
+    ClusterRange whitespaceClusterRange,
+    ClusterRange hardlineClusterRange,
+    double top, {
+    required bool isSyntheticEmptyLine,
+  }) {
+    assert(contentClusterRange.end == whitespaceClusterRange.start);
+    assert(whitespaceClusterRange.end == hardlineClusterRange.start);
     if (WebParagraphDebug.logging) {
-      final String allLineText = paragraph.getText(contentRange.start, whitespaceRange.end);
-      WebParagraphDebug.log('LINE "$allLineText" clusters:$contentRange+$whitespaceRange');
+      final String allLineText = paragraph.getText(
+        contentClusterRange.start,
+        whitespaceClusterRange.end,
+      );
+      WebParagraphDebug.log(
+        'LINE "$allLineText" clusters:$contentClusterRange+$whitespaceClusterRange+$hardlineClusterRange',
+      );
     }
     // Prepare ellipsis block in case we need to get metrics for it
     EllipsisBlock? ellipsisBlock;
@@ -215,27 +241,53 @@ class TextLayout {
         _ellipsisBidiLevel!,
         ClusterRange(start: 0, end: ellipsisSpan.size),
         ui.TextRange(start: 0, end: ellipsisSpan.text.length),
+        ui.TextRange(start: 0, end: ellipsisSpan.text.length),
         0.0,
         0.0,
       );
     }
 
     // Arrange line vertically, calculate metrics and bounds
-    final ui.TextRange contentTextRange = _mapping.toTextRange(contentRange);
-    final ui.TextRange whitespaceTextRange = _mapping.toTextRange(whitespaceRange);
-    final allTextRange = ui.TextRange(start: contentTextRange.start, end: whitespaceTextRange.end);
-    assert(contentTextRange.end == whitespaceTextRange.start);
-
-    // TODO(mdebbar): Move this line creation to the end of the method when all info is available.
+    final ui.TextRange contentTextRange = _mapping.toTextRange(contentClusterRange);
+    final ui.TextRange whitespaceTextRange = _mapping.toTextRange(whitespaceClusterRange);
+    final ui.TextRange hardlineTextRange = _mapping.toTextRange(hardlineClusterRange);
+    // A line includes the trailing newline if it has a hard line break that
+    // reaches the artificial EOF cluster at the end of the paragraph.
+    // Unlike `isSyntheticEmptyLine` (the artificial line added *after* `\n`),
+    // `includesTrailingNewline` applies to the content line ending with `\n`,
+    // telling `allTextRange` to encompass `\n` for `getLineBoundary`.
+    final bool includesTrailingNewline =
+        hardlineClusterRange.isNotEmpty && hardlineClusterRange.end == allClusters.length - 1;
+    final allTextRange = ui.TextRange(
+      start: contentTextRange.start,
+      end: includesTrailingNewline ? hardlineTextRange.end : whitespaceTextRange.end,
+    );
+    // TODO(jlavrova): Should we use a TextLineBuilder pattern instead?
     final line = TextLine(
-      contentRange,
-      whitespaceRange,
-      hardLineBreak,
+      contentClusterRange,
+      whitespaceClusterRange,
+      hardlineClusterRange,
       lines.length,
       contentTextRange,
       whitespaceTextRange,
+      hardlineTextRange,
       allTextRange,
+      isSyntheticEmptyLine: isSyntheticEmptyLine,
+      includesTrailingNewline: includesTrailingNewline,
     );
+
+    if (isSyntheticEmptyLine) {
+      if (lines.isNotEmpty) {
+        line.fontBoundingBoxAscent = lines.last.fontBoundingBoxAscent;
+        line.fontBoundingBoxDescent = lines.last.fontBoundingBoxDescent;
+        line.paintBoundsAscent = lines.last.paintBoundsAscent;
+        line.paintBoundsDescent = lines.last.paintBoundsDescent;
+      }
+      line.advance = ui.Rect.fromLTWH(0, top, 0, line.height);
+      line.trailingSpacesWidth = 0.0;
+      lines.add(line);
+      return line.advance.height;
+    }
 
     // Get logical bidi levels belonging to the line.
     var overlapStart = -1; // Inclusive
@@ -243,8 +295,8 @@ class TextLayout {
     for (var i = 0; i < bidiRuns.length; i++) {
       final BidiRun bidiRun = bidiRuns[i];
       final bool isOverlapping = bidiRun.clusterRange.overlapsWith(
-        contentRange.start,
-        whitespaceRange.end,
+        contentClusterRange.start,
+        hardlineClusterRange.end,
       );
 
       final bool isFirstOverlap = isOverlapping && overlapStart == -1;
@@ -259,11 +311,14 @@ class TextLayout {
       }
     }
 
+    if (overlapStart == -1) {
+      // The overlap starts from the beginning of the text.
+      overlapStart = 0;
+    }
     if (overlapEnd == -1) {
       // The overlap continued until the end of text.
       overlapEnd = bidiRuns.length;
     }
-
     final Iterable<BidiRun> lineVisualRuns = bidiRuns.inVisualOrder(overlapStart, overlapEnd);
 
     // We need to take the VISUALLY first cluster on the line (in case of LTR/RTL it could be anywhere)
@@ -276,30 +331,32 @@ class TextLayout {
         ? ellipsisBlock.advance.width
         : 0.0;
     for (final bidiRun in lineVisualRuns) {
-      // TODO(jlavrova): we (almost always true) assume that trailing whitespaces do not affect the line height
-      final ClusterRange textIntersection = bidiRun.clusterRange.intersect(contentRange);
-      final ClusterRange whitespacesIntersection = bidiRun.clusterRange.intersect(whitespaceRange);
+      // We (almost always true) assume that trailing whitespaces do not affect the line height.
+      // Let's keep it as is.
+      final ClusterRange textIntersection = bidiRun.clusterRange.intersect(contentClusterRange);
+      final ClusterRange whitespacesIntersection = bidiRun.clusterRange.intersect(
+        whitespaceClusterRange,
+      );
+      final ClusterRange hardlineRangeIntersection = bidiRun.clusterRange.intersect(
+        hardlineClusterRange,
+      );
 
       assert(() {
-        final ClusterRange whitespaceIntersection = bidiRun.clusterRange.intersect(whitespaceRange);
-        // One of the intersections must be non-empty, or we did something wrong.
-        return textIntersection.isNotEmpty || whitespaceIntersection.isNotEmpty;
+        // One of the intersections must be non-empty
+        return textIntersection.isNotEmpty ||
+            whitespacesIntersection.isNotEmpty ||
+            hardlineRangeIntersection.isNotEmpty;
       }());
 
-      /*
-      // We ignore whitespaces because for now we only use these textStyles for decoration
-      // (and we do not decorate trailing whitespaces)
-      if (textIntersection.isEmpty) {
-        // TODO(jlavrova): what to do with trailing whitespaces? (After implementing queries)
-        continue;
-      }
-*/
-      // We cannot ignore whitespaces because they are expected to be counted in some query apis (getBoxesForRange)
-      assert(contentRange.isNotEmpty || whitespaceRange.isNotEmpty);
-      final ClusterRange fullIntersection = textIntersection.merge(whitespacesIntersection);
+      // We cannot ignore whitespaces or newlines because they are expected to be counted in some query apis (getBoxesForRange)
+      final ClusterRange fullIntersection = textIntersection
+          .merge(whitespacesIntersection)
+          .merge(hardlineRangeIntersection);
+      final ClusterRange physicalIntersection = textIntersection.merge(whitespacesIntersection);
 
       // This is the part of the line that intersects with the `bidiRun` being processed now.
       final ui.TextRange bidiLineTextRange = _mapping.toTextRange(fullIntersection);
+      final ui.TextRange bidiLinePhysicalTextRange = _mapping.toTextRange(physicalIntersection);
       final ui.TextRange bidiWhitespacesTextRange =
           whitespacesIntersection.start < whitespacesIntersection.end
           ? _mapping.toTextRange(whitespacesIntersection)
@@ -308,12 +365,10 @@ class TextLayout {
       if (WebParagraphDebug.logging) {
         WebParagraphDebug.log(
           'Run: "${paragraph.getText(bidiLineTextRange.start, bidiLineTextRange.end)}" '
-          '${bidiRun.clusterRange} & $contentRange = $fullIntersection textRange:$bidiLineTextRange',
+          '${bidiRun.clusterRange} & $contentClusterRange = $fullIntersection textRange:$bidiLineTextRange',
         );
       }
 
-      // TODO(jlavrova): This loop seems excessive. We are iterating over all spans of the
-      //                 paragraph. Can we try to iterate less?
       for (final ParagraphSpan span in paragraph.spans) {
         final bool isOverlapping = bidiLineTextRange.overlapsWith(span.start, span.end);
 
@@ -323,10 +378,9 @@ class TextLayout {
 
         // This is the intersection of the bidi region + line + span.
         final ui.TextRange bidiLineSpanTextRange = bidiLineTextRange.intersect(span);
-        WebParagraphDebug.log(
-          'Style: ${span as ui.TextRange} & $bidiLineTextRange = $bidiLineSpanTextRange ',
+        final ui.TextRange bidiLineSpanPhysicalTextRange = bidiLinePhysicalTextRange.intersect(
+          span,
         );
-
         final ClusterRange bidiLineSpanRange = _mapping.toClusterRange(
           bidiLineSpanTextRange.start,
           bidiLineSpanTextRange.end,
@@ -346,9 +400,15 @@ class TextLayout {
           );
           blockWidth = span.width;
         } else {
+          final ClusterRange physicalClusterRange = bidiLineSpanPhysicalTextRange.isNotEmpty
+              ? _mapping.toClusterRange(
+                  bidiLineSpanPhysicalTextRange.start,
+                  bidiLineSpanPhysicalTextRange.end,
+                )
+              : bidiLineSpanRange;
           final WebCluster firstVisualClusterInBlock = bidiRun.isLtr
-              ? allClusters[bidiLineSpanRange.start]
-              : allClusters[bidiLineSpanRange.end - 1];
+              ? allClusters[physicalClusterRange.start]
+              : allClusters[physicalClusterRange.end - 1];
           final double blockShiftFromSpanStart = firstVisualClusterInBlock.advance.left;
           line.visualBlocks.add(
             block = TextBlock(
@@ -356,6 +416,7 @@ class TextLayout {
               bidiRun.bidiLevel,
               bidiLineSpanRange,
               bidiLineSpanTextRange,
+              bidiLineSpanPhysicalTextRange,
               blockShiftFromLineStart,
               blockShiftFromSpanStart,
             ),
@@ -374,20 +435,9 @@ class TextLayout {
             (line.visualBlocks.last as TextBlock).clusterRangeWithoutWhitespaces = _mapping
                 .toClusterRange(blockLineNoWhitespaces.start, blockLineNoWhitespaces.end);
             (line.visualBlocks.last as TextBlock).whitespacesWidth = trailingSpacesWidth;
-            WebParagraphDebug.log(
-              'TRAILING: $bidiLineSpanTextRange $blockLineNoWhitespaces $trailingSpacesWidth',
-            );
           }
 
-          // Line always counts multipled metrics (no need for the others)
-          line.fontBoundingBoxAscent = math.max(
-            line.fontBoundingBoxAscent,
-            block.multipliedFontBoundingBoxAscent,
-          );
-          line.fontBoundingBoxDescent = math.max(
-            line.fontBoundingBoxDescent,
-            block.multipliedFontBoundingBoxDescent,
-          );
+          line.updateBoundingBox(block);
           blockWidth = block.advance.width;
         }
 
@@ -407,15 +457,19 @@ class TextLayout {
 
     // Add the ellipsis blocks if any
     if (ellipsisBlock != null) {
+      // There are no trailing spaces if we add the ellipsis block
+      trailingSpacesWidth = 0.0;
       if (paragraph.paragraphStyle.textDirection == ui.TextDirection.ltr) {
         // We need to adjust the block shift from line start because we are adding the ellipsis block at the end
         ellipsisBlock.shiftFromLineStart = blockShiftFromLineStart;
         ellipsisBlock.spanShiftFromLineStart = blockShiftFromLineStart;
         line.visualBlocks.add(ellipsisBlock);
+        blockShiftFromLineStart += ellipsisBlock.advance.width;
       } else {
-        // We place the ellipsis block aat the beginning of the line (for RTL paragraph)
+        // We place the ellipsis block at the beginning of the line (for RTL paragraph)
         line.visualBlocks.insert(0, ellipsisBlock);
       }
+      line.updateBoundingBox(ellipsisBlock);
     }
 
     // Now when we calculated all line metrics we have to correct placeholders that depend on it
@@ -424,15 +478,7 @@ class TextLayout {
         continue;
       }
       block.calculatePlaceholderTop(line.fontBoundingBoxAscent, line.fontBoundingBoxDescent);
-      // Line always counts multipled metrics (no need for the others)
-      // TODO(jlavrova): sort our alphabetic/ideographic baseline and how it affects ascent & descent
-      line.fontBoundingBoxAscent = math.max(line.fontBoundingBoxAscent, block.ascent);
-      line.fontBoundingBoxDescent = math.max(line.fontBoundingBoxDescent, block.descent);
-      WebParagraphDebug.log(
-        'Adjusted metrics: '
-        '${line.fontBoundingBoxAscent} => ${math.max(line.fontBoundingBoxAscent, block.ascent)} '
-        '${line.fontBoundingBoxDescent} => ${math.max(line.fontBoundingBoxDescent, block.descent)} ',
-      );
+      line.updateBoundingBox(block);
     }
 
     line.advance = ui.Rect.fromLTWH(
@@ -446,17 +492,11 @@ class TextLayout {
     line.trailingSpacesWidth = trailingSpacesWidth;
     lines.add(line);
 
-    WebParagraphDebug.log(
-      'Line [${line.textClusterRange.start}:${line.textClusterRange.end}) ${line.advance.left},${line.advance.top} ${line.advance.width}x${line.advance.height} '
-      '${ellipsisClusters.isNotEmpty ? 'Ellipsis: "${paragraph.paragraphStyle.ellipsis}" ${ellipsisClusters.length}' : ''}',
-    );
-
     return line.advance.height;
   }
 
   void formatLines(double width) {
-    // TODO(jlavrova): there is a special case in cpp SkParagraph; we need to decide if we keep it
-    // Special case: clean all text in case of maxWidth == INF & align != left
+    // Special case similar to SkParagraph: clean all text in case of maxWidth == INF & align != left
     // We had to go through shaping though because we need all the measurement numbers
     final ui.TextAlign effectiveAlign = paragraph.paragraphStyle.effectiveAlign();
     if (width == double.infinity && effectiveAlign != ui.TextAlign.left) {
@@ -473,24 +513,51 @@ class TextLayout {
     for (final TextLine line in lines) {
       final double delta = paragraph.width - line.advance.width;
       if (delta > 0) {
-        // We do nothing for left align
         if (effectiveAlign == ui.TextAlign.justify) {
-          // TODO(jlavrova): implement justification
+          // TODO(jlavrova): Implement justification
+        } else if (effectiveAlign == ui.TextAlign.left) {
+          // We do not shift text for left align
+          if (paragraph.paragraphStyle.textDirection == ui.TextDirection.ltr) {
+            line.formattingShift = 0;
+          } else {
+            // When we paint we exclude whitespaces but the advances still remain
+            // so we need to take them into account
+            line.formattingShift = -line.trailingSpacesWidth;
+          }
         } else if (effectiveAlign == ui.TextAlign.right) {
-          // When we paint we exclude whitespaces but the advances still remain
-          // so we need to take them into account
-          line.formattingShift = delta - line.trailingSpacesWidth;
+          // We shift text to the right end for right align
+          if (paragraph.paragraphStyle.textDirection == ui.TextDirection.ltr) {
+            line.formattingShift = delta;
+          } else {
+            // When we paint we exclude whitespaces but the advances still remain
+            // so we need to take them into account
+            line.formattingShift = delta - line.trailingSpacesWidth;
+          }
         } else if (effectiveAlign == ui.TextAlign.center) {
           line.formattingShift = delta / 2;
         }
       }
-      WebParagraphDebug.apiTrace(
-        'formatLines(${paragraph.text}, $width): ${line.advance} $effectiveAlign $delta ${line.formattingShift} ${paragraph.longestLine} ${paragraph.maxLineWidthWithTrailingSpaces}',
+      WebParagraphDebug.log(
+        'formatLines($width): ${line.advance} $effectiveAlign $delta ${line.formattingShift} ${paragraph.longestLine} ${paragraph.maxLineWidthWithTrailingSpaces}',
       );
     }
   }
 
-  static double epsilon = 0.001;
+  void _calculatePaintBounds() {
+    double left = double.infinity;
+    double top = double.infinity;
+    double right = double.negativeInfinity;
+    double bottom = double.negativeInfinity;
+
+    for (final TextLine line in lines) {
+      left = math.min(left, line.formattingShift + line.paintBoundsLeft);
+      top = math.min(top, line.baseline - line.paintBoundsAscent);
+      right = math.max(right, line.formattingShift + line.paintBoundsRight);
+      bottom = math.max(bottom, line.baseline + line.paintBoundsDescent);
+    }
+
+    paragraph.paintBounds = ui.Rect.fromLTRB(left, top, right, bottom);
+  }
 
   List<ui.TextBox> getBoxesForRange(
     int start,
@@ -500,28 +567,34 @@ class TextLayout {
   ) {
     final textRange = ui.TextRange(start: start, end: end);
     final result = <ui.TextBox>[];
-    // TODO(mdebbar): Instead of nested loops, make them two consecutive loops.
     for (var lineIndex = 0; lineIndex < lines.length; ++lineIndex) {
       final TextLine line = lines[lineIndex];
-      WebParagraphDebug.log(
-        'Line: ${line.textClusterRange} & $textRange '
-        '[${line.advance.left}:${line.advance.right} x ${line.advance.top}:${line.advance.bottom}] ',
+      if (line.isSyntheticEmptyLine) {
+        continue;
+      }
+      if (WebParagraphDebug.logging) {
+        WebParagraphDebug.log(
+          'Line: ${line.textClusterRange} & $textRange '
+          '[${line.advance.left}:${line.advance.right} x ${line.advance.top}:${line.advance.bottom}] ',
+        );
+      }
+      // We take whitespaces and newlines into account
+      final lineTextRange = ui.TextRange(
+        start: line.allLineTextRange.start,
+        end: line.hardLineBreakRange.end,
       );
-      // We take whitespaces in account
-      if (!line.allLineTextRange.overlapsWith(start, end)) {
+      if (!lineTextRange.overlapsWith(start, end)) {
         continue;
       }
 
       for (final LineBlock block in line.visualBlocks) {
         final ui.TextRange intersect = block.textRange.intersect(textRange);
-        //if (boxWidthStyle == ui.BoxWidthStyle.tight) {
-        //  // Ignore whitespaces at the end of the line
-        //  intersect = intersect.intersect(line.textRange);
-        //}
-        WebParagraphDebug.log(
-          'block: ${block.textRange} & $textRange = $intersect '
-          '${block.span.start}',
-        );
+        if (WebParagraphDebug.logging) {
+          WebParagraphDebug.log(
+            'block: ${block.textRange} & $textRange = $intersect '
+            '${block.span.start}',
+          );
+        }
         if (intersect.size <= 0) {
           continue;
         }
@@ -530,10 +603,7 @@ class TextLayout {
           // We need to calculate the intersect rectangle
           firstRect = (block.span as TextSpan)
               .getTextRangeSelectionInBlock(block, intersect)
-              .translate(
-                block.shiftFromLineStart, // We do not use baseline for placeholder
-                block.rawFontBoundingBoxAscent,
-              );
+              .translate(0, block.multipliedFontBoundingBoxAscent);
         }
         // Now we need to recalculate the rects
         double left, right, top, bottom;
@@ -543,43 +613,49 @@ class TextLayout {
                 firstRect.top +
                 line.advance.top +
                 line.fontBoundingBoxAscent -
-                block.rawFontBoundingBoxAscent;
-            bottom = top + block.rawHeight;
-            assert((block.advance.height - (bottom - top).abs() < epsilon));
+                block.multipliedFontBoundingBoxAscent;
+            bottom = top + block.multipliedHeight;
+            assert((block.multipliedHeight - (bottom - top).abs() < epsilon));
           case ui.BoxHeightStyle.max:
-            top = firstRect.top + line.advance.top;
-            bottom = firstRect.top + line.advance.bottom;
+            top = line.advance.top;
+            bottom = line.advance.bottom;
             assert((line.advance.height - (bottom - top).abs() < epsilon));
           case ui.BoxHeightStyle.strut:
-            if (paragraph.paragraphStyle.strutStyle == null) {
-              top = firstRect.top + line.advance.top;
-              bottom = firstRect.top + line.advance.bottom;
-              break;
+            final WebStrutStyle? strutStyle = paragraph.paragraphStyle.strutStyle;
+            if (strutStyle == null) {
+              top = line.advance.top;
+              bottom = line.advance.bottom;
+            } else {
+              final double baseline = line.advance.top + line.fontBoundingBoxAscent;
+              top = baseline - strutStyle.strutAscent;
+              bottom = baseline + strutStyle.strutDescent;
             }
-            final WebStrutStyle strutStyle = paragraph.paragraphStyle.strutStyle!;
-            top =
-                firstRect.top +
-                line.advance.top +
-                line.fontBoundingBoxAscent -
-                strutStyle.strutAscent;
-            bottom = top + strutStyle.strutAscent + strutStyle.strutDescent;
           case ui.BoxHeightStyle.includeLineSpacingMiddle:
-            top =
-                line.advance.top +
-                (line.fontBoundingBoxAscent - block.rawFontBoundingBoxAscent) / 2;
-            bottom =
-                line.advance.top +
-                line.fontBoundingBoxAscent +
-                (line.fontBoundingBoxDescent + block.rawFontBoundingBoxDescent) / 2;
+            final double shift = (line.fontBoundingBoxAscent - block.rawFontBoundingBoxAscent) / 2;
+            top = line.advance.top + shift;
+            bottom = line.advance.bottom + shift;
+            if (lineIndex == 0) {
+              top += shift;
+            }
+            if (lineIndex == lines.length - 1) {
+              bottom -= shift;
+            }
           case ui.BoxHeightStyle.includeLineSpacingTop:
-            top = line.advance.top + line.fontBoundingBoxAscent - block.rawFontBoundingBoxAscent;
-            bottom = line.advance.top + line.fontBoundingBoxAscent + line.fontBoundingBoxDescent;
-          case ui.BoxHeightStyle.includeLineSpacingBottom:
+            final double shift = line.fontBoundingBoxAscent - block.rawFontBoundingBoxAscent;
             top = line.advance.top;
-            bottom =
-                line.advance.top + line.fontBoundingBoxAscent + block.rawFontBoundingBoxDescent;
+            bottom = line.advance.bottom;
+            if (lineIndex == 0) {
+              top += shift;
+            }
+          case ui.BoxHeightStyle.includeLineSpacingBottom:
+            final double shift = line.fontBoundingBoxAscent - block.rawFontBoundingBoxAscent;
+            top = line.advance.top + shift;
+            bottom = line.advance.bottom + shift;
+            if (lineIndex == lines.length - 1) {
+              bottom -= shift;
+            }
         }
-        left = firstRect.left - (line.advance.left + line.formattingShift);
+        left = firstRect.left + (line.advance.left + line.formattingShift);
         right = left + firstRect.width;
         result.add(
           ui.TextBox.fromLTRBD(
@@ -592,9 +668,14 @@ class TextLayout {
         );
       }
 
+      if (result.isEmpty) {
+        // We didn't find any intersections between the range and the line's visual blocks
+        continue;
+      }
+
       if (boxWidthStyle == ui.BoxWidthStyle.max && lineIndex < lines.length - 1) {
         // Add whitespaces box left/right for all the lines except the last one
-        if ((result.first.left - 0).abs() > epsilon) {
+        if (result.first.left > epsilon) {
           result.insert(
             0,
             ui.TextBox.fromLTRBD(
@@ -606,23 +687,25 @@ class TextLayout {
             ),
           );
         }
-        if ((result.last.right - paragraph.maxLineWidthWithTrailingSpaces).abs() > epsilon) {
+        if (paragraph.maxLineWidthWithTrailingSpaces - result.last.right > epsilon) {
           result.add(
             ui.TextBox.fromLTRBD(
               result.last.right,
-              result.first.top,
+              result.last.top,
               paragraph.maxLineWidthWithTrailingSpaces,
-              result.first.bottom,
+              result.last.bottom,
               paragraph.paragraphStyle.textDirection,
             ),
           );
         }
       }
-      WebParagraphDebug.log(
-        'getBoxesForRange: [${line.advance.left}:${line.advance.right}x${line.advance.top}:${line.advance.bottom}]',
-      );
-      for (final rect in result) {
-        WebParagraphDebug.log('[${rect.left}:${rect.right}x${rect.top}:${rect.bottom}]');
+      if (WebParagraphDebug.logging) {
+        WebParagraphDebug.log(
+          'getBoxesForRange: [${line.advance.left}:${line.advance.right}x${line.advance.top}:${line.advance.bottom}]',
+        );
+        for (final rect in result) {
+          WebParagraphDebug.log('[${rect.left}:${rect.right}x${rect.top}:${rect.bottom}]');
+        }
       }
     }
     return result;
@@ -650,20 +733,20 @@ class TextLayout {
         );
       }
     }
-    WebParagraphDebug.log('getBoxesForPlaceholders:');
-    for (final rect in result) {
-      WebParagraphDebug.log('[${rect.left}:${rect.right}x${rect.top}:${rect.bottom}]');
+    if (WebParagraphDebug.logging) {
+      WebParagraphDebug.log('getBoxesForPlaceholders:');
+      for (final rect in result) {
+        WebParagraphDebug.log('[${rect.left}:${rect.right}x${rect.top}:${rect.bottom}]');
+      }
     }
     return result;
   }
 
   ui.TextPosition getPositionForOffset(ui.Offset offset) {
-    WebParagraphDebug.apiTrace('getPositionForOffset("${paragraph.text}", $offset)');
+    WebParagraphDebug.log('getPositionForOffset($offset)');
+
     if (paragraph.text.isEmpty) {
-      return ui.TextPosition(
-        offset: 0,
-        affinity: offset.dx <= 0 ? ui.TextAffinity.upstream : ui.TextAffinity.downstream,
-      );
+      return const ui.TextPosition(offset: 0);
     }
 
     var lineNum = 0;
@@ -673,78 +756,104 @@ class TextLayout {
         // We didn't find a line that contains the offset. All previous lines are placed above it and this one - below.
         // Actually, it's only possible for the first line (no lines before) because lines cover all vertical space.
         assert(lineNum == 1);
-        return ui.TextPosition(
-          offset: line.textClusterRange.start,
-          /*affinity: ui.TextAffinity.downstream,*/
-        );
-      } else if (line.advance.bottom < offset.dy) {
+      } else if (line.advance.bottom < offset.dy && (lineNum != lines.length)) {
         // We are not there yet; we need a line closest to the offset.
         continue;
       }
-      WebParagraphDebug.log('found line: ${line.textClusterRange} ${line.advance} vs $offset');
+      if (WebParagraphDebug.logging) {
+        WebParagraphDebug.log('found line: ${line.textClusterRange} ${line.advance} vs $offset');
+      }
+
+      if ((line.fullWidth - line.trailingSpacesWidth) < epsilon &&
+          line.trailingSpacesWidth < epsilon) {
+        // Accordingly to SkParagraph this is a special Flutter case.
+        // For the synthetic trailing empty line (after a trailing \n), the caret
+        // belongs at the end of the break. For an empty line in the middle of text,
+        // the caret belongs at the start of that line (before its \n).
+        final int offset = line.lastLine
+            ? line.hardLineBreakRange.end
+            : line.hardLineBreakRange.start;
+        return ui.TextPosition(offset: offset);
+      }
 
       // We found the line that contains the offset; let's go through all the visual blocks to find the position
+      final double lineShift = line.advance.left + line.formattingShift;
+      var blockNum = 0;
       for (final LineBlock block in line.visualBlocks) {
-        final ui.Rect blockRect = block.advance
-            .translate(line.advance.left + line.formattingShift, line.advance.top)
-            .inflate(epsilon);
-        if (blockRect.right < offset.dx) {
-          return ui.TextPosition(
-            offset: line.textClusterRange.end - 1,
-            /*affinity: ui.TextAffinity.downstream,*/
-          );
-        } else if (blockRect.left > offset.dx) {
-          // We are not there yet; we need a block containing the offset (or the closest to it)
-          continue;
+        blockNum++;
+
+        if (block is EllipsisBlock) {
+          return ui.TextPosition(offset: block.textRange.end);
+        }
+        if (block is PlaceholderBlock) {
+          return ui.TextPosition(offset: block.textRange.end);
         }
 
-        WebParagraphDebug.log('found block: $block $blockRect vs $offset');
+        // Calculate left and right edges of the block
+        final double left = block.advance.left + lineShift;
+        final double right = block.advance.right + lineShift;
+
+        if (right < offset.dx) {
+          // We are not there yet; we need a block containing the offset (or the closest to it)
+          continue;
+        } else if (left > offset.dx) {
+          // This must be the very left block visually or we would find the block before
+          assert(blockNum == 1);
+          final LineBlock firstVisualBlockInLine = line.visualBlocks.first;
+          return firstVisualBlockInLine.isLtr
+              ? ui.TextPosition(offset: firstVisualBlockInLine.textRange.start)
+              : ui.TextPosition(
+                  offset: firstVisualBlockInLine.textRange.end,
+                  affinity: ui.TextAffinity.upstream,
+                );
+        }
+        if (WebParagraphDebug.logging) {
+          WebParagraphDebug.log('found block: $block $left:$right vs $offset');
+        }
         // Found the block; let's go through all the clusters IN VISUAL ORDER to find the position
         final int start = block.isLtr ? block.clusterRange.start : block.clusterRange.end - 1;
         final int end = block.isLtr ? block.clusterRange.end : block.clusterRange.start - 1;
         final step = block.isLtr ? 1 : -1;
         for (var i = start; i != end; i += step) {
           final WebCluster cluster = allClusters[i];
-          final ui.Rect rect = cluster.advance
-              .translate(
-                // TODO(mdebbar): Using `block.spanShiftFromLineStart` here is unfortunate. We should try
-                //                to come up with a better API and probably not use `cluster.advance` directly.
-                //                See other TODO above [WebCluster.bounds].
-                line.advance.left + line.formattingShift + block.spanShiftFromLineStart,
-                line.advance.top + line.fontBoundingBoxAscent,
-              )
-              .inflate(epsilon);
-          WebParagraphDebug.log('test cluster: $rect vs $offset');
-          if (rect.contains(offset)) {
-            if (offset.dx - rect.left <= rect.right - offset.dx) {
-              return ui.TextPosition(offset: cluster.start);
-            } else if (cluster.end == paragraph.text.length) {
-              return ui.TextPosition(offset: cluster.end - 1);
+          // Calculate left and right edges of the cluster
+          final double left =
+              cluster.advance.left + lineShift + block.spanShiftFromLineStart - epsilon;
+          final double right =
+              cluster.advance.right + lineShift + block.spanShiftFromLineStart + epsilon;
+
+          if (WebParagraphDebug.logging) {
+            WebParagraphDebug.log('test cluster: $left:$right vs $offset');
+          }
+          if (left <= offset.dx && right > offset.dx) {
+            final double center = (left + right) / 2;
+            ui.TextPosition position;
+            if (offset.dx < center) {
+              position = block.isLtr
+                  ? ui.TextPosition(offset: cluster.start)
+                  : ui.TextPosition(offset: cluster.end, affinity: ui.TextAffinity.upstream);
             } else {
-              return ui.TextPosition(offset: cluster.end, affinity: ui.TextAffinity.upstream);
+              position = block.isLtr
+                  ? ui.TextPosition(offset: cluster.end, affinity: ui.TextAffinity.upstream)
+                  : ui.TextPosition(offset: cluster.start);
             }
+            return position;
           }
         }
         // We found the block but not the cluster? How could that happen
         assert(false);
       }
-
-      // We didn't find the block containing our offset and
-      // we didn't find the block that is on the right of the offset
-      // So all the blocks are on the left
-      return paragraph.text.isEmpty
-          ? const ui.TextPosition(offset: 0)
-          : ui.TextPosition(
-              offset: line.textClusterRange.end - 1,
-              /*affinity: ui.TextAffinity.downstream,*/
-            );
+      // We found the line but not the block because the offset is to the right of all blocks in this line.
+      final LineBlock? lastVisualBlockInLine = line.visualBlocks.lastOrNull;
+      return lastVisualBlockInLine == null
+          ? ui.TextPosition(offset: line.allLineTextRange.start, affinity: ui.TextAffinity.upstream)
+          : lastVisualBlockInLine.isLtr
+          ? ui.TextPosition(offset: line.textRange.end, affinity: ui.TextAffinity.upstream)
+          : ui.TextPosition(offset: lastVisualBlockInLine.textRange.start);
     }
-    // We didn't find the line containing our offset and
-    // we didn't find the line that is down from the offset
-    // So all the line are above the offset
-    return paragraph.text.isEmpty
-        ? const ui.TextPosition(offset: 0)
-        : ui.TextPosition(offset: paragraph.text.length, affinity: ui.TextAffinity.upstream);
+
+    // This is the default result for any position outside of the paragraph width and height
+    return const ui.TextPosition(offset: 0);
   }
 
   ui.GlyphInfo? getGlyphInfoAt(int codeUnitOffset) {
@@ -752,43 +861,66 @@ class TextLayout {
       return null;
     }
 
-    final ClusterRange clusterRange = _mapping.toClusterRange(codeUnitOffset, codeUnitOffset + 1);
-    if (clusterRange.isEmpty) {
-      return null;
-    }
-
     final int? lineNumber = paragraph.getLineNumberAt(codeUnitOffset);
     if (lineNumber == null) {
       return null;
     }
+
+    // The cluster is on this line
     final TextLine line = lines[lineNumber];
-
-    // The cluster is on this line.
+    // We cannot assume clusters go sequentially because of bidi reshuffling
+    // but we don't care about the order because we only look for a cluster that contains the offset
     for (final LineBlock visualBlock in line.visualBlocks) {
-      if (visualBlock.clusterRange.isBefore(clusterRange.start)) {
-        // We cannot assume clusters go sequentially because of bidi reshuffling
-        continue;
-      } else if (visualBlock.clusterRange.isAfter(clusterRange.start)) {
-        // We haven't reached the cluster yet, keep going.
-        continue;
+      for (
+        int start = visualBlock.clusterRange.start;
+        start < visualBlock.clusterRange.end;
+        start++
+      ) {
+        final WebCluster cluster = allClusters[start];
+        if (cluster.start <= codeUnitOffset && codeUnitOffset < cluster.end) {
+          final bool isNewline = codeUnitFlags.hasFlag(cluster.end, CodeUnitFlag.hardLineBreak);
+          final ui.Rect rect = isNewline
+              ? ui.Rect.fromLTWH(
+                  cluster.advance.left,
+                  cluster.advance.top,
+                  0.0,
+                  cluster.advance.height,
+                )
+              : cluster.advance;
+
+          return ui.GlyphInfo(
+            rect.translate(
+              line.advance.left + line.formattingShift + visualBlock.spanShiftFromLineStart,
+              line.advance.top + line.fontBoundingBoxAscent,
+            ),
+            ui.TextRange(start: cluster.start, end: cluster.end),
+            visualBlock.isLtr ? ui.TextDirection.ltr : ui.TextDirection.rtl,
+          );
+        }
       }
-
-      assert(visualBlock.clusterRange.overlapsWith(clusterRange.start, clusterRange.end));
-
-      final ClusterRange intersection = visualBlock.clusterRange.intersect(clusterRange);
-      assert(intersection.isNotEmpty);
-
-      final WebCluster cluster = allClusters[intersection.start];
+    }
+    // The codepoint could be on a hard line break which is not in the visual blocks
+    if (codeUnitOffset >= line.hardLineBreakRange.start &&
+        codeUnitOffset < line.hardLineBreakRange.end) {
+      final WebCluster cluster = allClusters[line.hardLineBreakClusterRange.start];
+      // Pretend that the hard line break is placed at the end of the last visual block
+      final LineBlock? lastVisualBlock = line.visualBlocks.lastOrNull;
+      final bool isLtr = lastVisualBlock?.isLtr ?? true;
+      final double x = lastVisualBlock != null
+          ? (isLtr ? lastVisualBlock.advance.right : lastVisualBlock.advance.left)
+          : 0.0;
+      final double top = lastVisualBlock?.advance.top ?? -line.fontBoundingBoxAscent;
+      final double bottom = lastVisualBlock?.advance.bottom ?? line.fontBoundingBoxDescent;
       return ui.GlyphInfo(
-        cluster.advance.translate(
-          line.advance.left + line.formattingShift + visualBlock.spanShiftFromLineStart,
+        ui.Rect.fromLTRB(x, top, x, bottom).translate(
+          line.advance.left + line.formattingShift,
           line.advance.top + line.fontBoundingBoxAscent,
         ),
         ui.TextRange(start: cluster.start, end: cluster.end),
-        _detectTextDirection(clusterRange),
+        isLtr ? ui.TextDirection.ltr : ui.TextDirection.rtl,
       );
     }
-
+    // No cluster found that contains the offset
     return null;
   }
 
@@ -813,10 +945,30 @@ class TextLayout {
     return ui.TextRange(start: start, end: end);
   }
 
-  ui.TextRange getLineBoundary(int codepointPosition) {
+  ui.TextRange getLineBoundary(ui.TextPosition position) {
+    final ui.TextRange line = _lineBoundaryAtOffset(position.offset);
+
+    // A line's end equals the next line's start at a soft wrap, so the lookup
+    // above cannot tell the two apart on its own and always answers with the
+    // earlier line, as if the affinity were upstream. A downstream position
+    // sitting exactly on that seam belongs to the next line instead. This
+    // mirrors the native implementation in `lib/ui/text.dart`.
+    final ui.TextRange nextLine = _lineBoundaryAtOffset(position.offset + 1);
+    if (nextLine.isValid &&
+        position.affinity == ui.TextAffinity.downstream &&
+        line != nextLine &&
+        position.offset == line.end &&
+        line.end == nextLine.start) {
+      return nextLine;
+    }
+    return line;
+  }
+
+  ui.TextRange _lineBoundaryAtOffset(int codepointPosition) {
     for (final TextLine line in lines) {
+      // This is the condition that SkParagraph is using
       if (line.allLineTextRange.start <= codepointPosition &&
-          line.allLineTextRange.end > codepointPosition) {
+          line.allLineTextRange.end >= codepointPosition) {
         return ui.TextRange(start: line.allLineTextRange.start, end: line.allLineTextRange.end);
       }
     }
@@ -847,7 +999,7 @@ extension EnhancedTextRange on ui.TextRange {
   /// Whether this range overlaps with the given range from [start] to [end].
   bool overlapsWith(int start, int end) {
     // `end` is exclusive.
-    return !isBefore(start) && !isAfter(end - 1);
+    return start < end && isNotEmpty && !isBefore(start) && !isAfter(end - 1);
   }
 }
 
@@ -858,11 +1010,6 @@ class _TextClusterMapping {
   final List<WebCluster> _clusters;
   final Uint32List _textToCluster;
 
-  // This counts how many indices were added to this mapping. It's used later to confirm that the
-  // number of additions matches the size of the paragraph i.e. there was an addition for each
-  // character in the text.
-  int _debugAddCount = 0;
-
   void add({required int textIndex, required int clusterIndex}) {
     assert(textIndex >= 0);
     assert(textIndex <= _size);
@@ -871,12 +1018,9 @@ class _TextClusterMapping {
     assert(clusterIndex <= _clusters.length);
 
     _textToCluster[textIndex] = clusterIndex;
-    _debugAddCount++;
   }
 
   int toClusterIndex(int textIndex) {
-    assert(_debugAddCount == _size);
-
     assert(textIndex >= 0);
     assert(textIndex <= _size);
 
@@ -887,7 +1031,6 @@ class _TextClusterMapping {
     if (start < 0 || end > _size || start > end) {
       throw ArgumentError('TextRange [$start:$end) is out of paragraph text range: [0:$_size');
     }
-    assert(_debugAddCount == _size);
 
     assert(start >= 0);
     assert(start <= end);
@@ -938,21 +1081,20 @@ abstract class WebCluster {
 
   int get endInSpan;
 
-  // TODO(mdebbar): Cluster's `bounds` and `advance` are relative to the span, which isn't very useful
-  //                most of the time. Should we hide those and only show `width`/`height` since those
-  //                are still useful?
-  //                Callsites that need `bounds` and `advance` are usually performing some kind of
-  //                coordinate conversion to make them relative to the line, for example. We should
-  //                encapsulate that logic here and make it convenient to use.
-  ui.Rect get bounds;
-
+  // TODO(mdebbar): DISCUSS:
+  // Cluster's `advance` is relative to the span, which isn't very useful
+  // most of the time. Should we hide it and only show `width`/`height` since those
+  // are still useful?
+  // Callsites that need `advance` are usually performing some kind of
+  // coordinate conversion to make them relative to the line, for example. We should
+  // encapsulate that logic here and make it convenient to use.
   ui.Rect get advance;
 
   ParagraphSpan get span;
 
   WebTextStyle get style;
 
-  void fillOnContext(DomCanvasRenderingContext2D context, {required double x, required double y});
+  void addToContext(DomCanvasRenderingContext2D context, double x, double y);
 
   @override
   String toString() {
@@ -975,21 +1117,13 @@ class TextCluster extends WebCluster {
   final int endInSpan;
 
   @override
-  late final ui.Rect bounds = span.getClusterBounds(this);
-  @override
   late final ui.Rect advance = span.getClusterSelection(this);
 
   final DomTextCluster _cluster;
 
   @override
-  void fillOnContext(DomCanvasRenderingContext2D context, {required double x, required double y}) {
-    context.fillTextCluster(
-      _cluster,
-      /*left:*/ 0,
-      /*top:*/ span.fontBoundingBoxAscent,
-      // TODO(mdebbar): Use proper TextClusterOptions.
-      <String, double>{'x': x, 'y': y},
-    );
+  void addToContext(DomCanvasRenderingContext2D context, double x, double y) {
+    context.fillTextCluster(_cluster, /*left:*/ x, /*top:*/ y);
   }
 
   @override
@@ -1015,18 +1149,16 @@ class EmptyCluster extends WebCluster {
   final int endInSpan = 0;
 
   @override
-  late final ui.Rect bounds = ui.Rect.fromLTWH(0, 0, 0, height);
-  @override
   late final ui.Rect advance = ui.Rect.fromLTWH(0, 0, 0, height);
-
-  @override
-  void fillOnContext(DomCanvasRenderingContext2D context, {required double x, required double y}) {
-    assert(false, 'We should not call fillOnContext method on this object');
-  }
 
   @override
   String toString() {
     return 'EmptyCluster [$start:$end)';
+  }
+
+  @override
+  void addToContext(DomCanvasRenderingContext2D context, double x, double y) {
+    throw UnsupportedError('We should not call "addToContext" on an EmptyCluster');
   }
 }
 
@@ -1045,15 +1177,11 @@ class PlaceholderCluster extends WebCluster {
   WebTextStyle get style => span.style;
 
   @override
-  late final ui.Rect bounds = ui.Rect.fromLTWH(0, 0, span.width, span.height);
+  late final ui.Rect advance = ui.Rect.fromLTWH(0, 0, span.width, span.height);
 
   @override
-  // For placeholders bounds == advance
-  ui.Rect get advance => bounds;
-
-  @override
-  void fillOnContext(DomCanvasRenderingContext2D context, {required double x, required double y}) {
-    // No-op. Placeholders don't draw anything.
+  void addToContext(DomCanvasRenderingContext2D context, double x, double y) {
+    throw UnsupportedError('We should not call "addToContext" on an PlaceholderCluster');
   }
 }
 
@@ -1062,25 +1190,49 @@ abstract class LineBlock {
   LineBlock(
     this.span,
     this._bidiLevel,
-    // TODO(mdebbar): Do we actually need both `clusterRange` and `textRange`?
     this.clusterRange,
     this.textRange,
     this.shiftFromLineStart,
-  );
+  ) {
+    // When height is null or kTextHeightNone, disable the height multiplier
+    // and use the font's raw ascent and descent directly.
+    if (span.style.height == null || span.style.height == ui.kTextHeightNone) {
+      _multipliedFontBoundingBoxAscent = span.fontBoundingBoxAscent;
+      _multipliedFontBoundingBoxDescent = span.fontBoundingBoxDescent;
+      return;
+    }
+    final double fontSize = span.style.fontSize ?? StyleManager.defaultFontSize;
+    final double runHeight = span.style.height! * fontSize;
+    final double fontHeight = span.fontBoundingBoxAscent + span.fontBoundingBoxDescent;
+    switch (span.style.leadingDistribution) {
+      case null:
+      case ui.TextLeadingDistribution.even:
+        final double extraLeading = (runHeight - fontHeight) / 2;
+        _multipliedFontBoundingBoxAscent = span.fontBoundingBoxAscent + extraLeading;
+        _multipliedFontBoundingBoxDescent = span.fontBoundingBoxDescent + extraLeading;
+      case ui.TextLeadingDistribution.proportional:
+        final double multiplier = fontHeight == 0 ? 1.0 : runHeight / fontHeight;
+        _multipliedFontBoundingBoxAscent = span.fontBoundingBoxAscent * multiplier;
+        _multipliedFontBoundingBoxDescent = span.fontBoundingBoxDescent * multiplier;
+    }
+  }
 
-  double get _heightMultiplier;
-
-  double get rawHeight => rawFontBoundingBoxAscent + rawFontBoundingBoxDescent;
-
+  // TODO(jlavrova): Make this private and don't use it anywhere outside this class.
   double get rawFontBoundingBoxAscent => span.fontBoundingBoxAscent;
 
+  // TODO(jlavrova): Make this private and don't use it anywhere outside this class.
   double get rawFontBoundingBoxDescent => span.fontBoundingBoxDescent;
 
-  double get multipliedHeight => rawHeight * _heightMultiplier;
+  double get multipliedHeight =>
+      _multipliedFontBoundingBoxAscent + _multipliedFontBoundingBoxDescent;
 
-  double get multipliedFontBoundingBoxAscent => rawFontBoundingBoxAscent * _heightMultiplier;
+  late final double _multipliedFontBoundingBoxAscent;
 
-  double get multipliedFontBoundingBoxDescent => rawFontBoundingBoxDescent * _heightMultiplier;
+  double get multipliedFontBoundingBoxAscent => _multipliedFontBoundingBoxAscent;
+
+  late final double _multipliedFontBoundingBoxDescent;
+
+  double get multipliedFontBoundingBoxDescent => _multipliedFontBoundingBoxDescent;
 
   final ParagraphSpan span;
 
@@ -1117,11 +1269,14 @@ class TextBlock extends LineBlock {
     super._bidiLevel,
     super.clusterRange,
     super.textRange,
+    this.physicalTextRange,
     super.shiftFromLineStart,
     double shiftFromSpanStart,
   ) : spanShiftFromLineStart = shiftFromLineStart - shiftFromSpanStart,
       clusterRangeWithoutWhitespaces = clusterRange,
       whitespacesWidth = 0.0;
+
+  final ui.TextRange physicalTextRange;
 
   @override
   TextSpan get span => super.span as TextSpan;
@@ -1129,12 +1284,40 @@ class TextBlock extends LineBlock {
   @override
   late final ui.Rect advance = span.getBlockSelection(this);
 
+  late final ui.Rect paintBounds = span.getBlockBounds(this);
+
+  double get paintBoundsAscent => -paintBounds.top;
+
+  double get paintBoundsDescent => paintBounds.bottom;
+
   @override
   double spanShiftFromLineStart;
 
-  @override
-  // TODO(jlavrova): Why are we defaulting to 1.0? In Chrome, the default line-height is `1.2` most of the time.
-  double get _heightMultiplier => style.height == null ? 1.0 : style.height!;
+  int get visualClusterStart => isLtr ? clusterRange.start : clusterRange.end - 1;
+
+  int get visualClusterEnd => isLtr ? clusterRange.end : clusterRange.start - 1;
+
+  /// Returns a list of pairs of clusters and their directions in the visual order.
+  Iterable<(WebCluster, bool)> getTextClustersInVisualOrder(TextLayout layout) sync* {
+    final int start = visualClusterStart;
+    final int end = visualClusterEnd;
+    final step = isLtr ? 1 : -1;
+    for (var i = start; i != end; i += step) {
+      final WebCluster clusterText = this is EllipsisBlock
+          ? layout.ellipsisClusters[i]
+          : layout.allClusters[i];
+      yield (
+        clusterText,
+        // We shape ellipsis with default direction coming from the attaching block
+        // and all the other blocks with the default paragraph direction.
+        // The reason for shaping ellipsis this way is that we literally attach it to the block
+        // that overflows and we want to keep all the styling attributes (including text direction) consistent.
+        this is EllipsisBlock
+            ? isLtr
+            : layout.paragraph.paragraphStyle.textDirection == ui.TextDirection.ltr,
+      );
+    }
+  }
 
   ClusterRange clusterRangeWithoutWhitespaces;
   double whitespacesWidth;
@@ -1160,9 +1343,6 @@ class PlaceholderBlock extends LineBlock {
   @override
   final double spanShiftFromLineStart;
 
-  @override
-  double get _heightMultiplier => 1.0;
-
   void calculatePlaceholderTop(double lineAscent, double lineDescent) {
     double baselineAdjustment = 0;
     if (span.baseline == ui.TextBaseline.ideographic) {
@@ -1171,13 +1351,10 @@ class PlaceholderBlock extends LineBlock {
 
     final double height = span.height;
     final double offset = span.baselineOffset;
-    WebParagraphDebug.log(
-      'calculatePlaceholderAdvance($lineAscent, $lineDescent): height=$height offset=$offset',
-    );
     switch (span.alignment) {
       case ui.PlaceholderAlignment.baseline:
         // Matches the baseline of the placeholder with the text baseline. You'll need to specify the TextBaseline to use
-        // TODO(jlavrova): the code in this case does not make sense but this is what we have in SkParagraph
+        // The code in this case does not make sense but this is what we have in SkParagraph
         ascent = 0 - baselineAdjustment + offset;
         descent = baselineAdjustment + height - offset;
 
@@ -1211,7 +1388,6 @@ class PlaceholderBlock extends LineBlock {
     // The advance needs to be calculated relative to the line. In order to do that, we need to start
     // from the span's own advance within the line.
     advance = ui.Rect.fromLTWH(spanShiftFromLineStart, top, span.width, span.height);
-    WebParagraphDebug.log('PlaceholderBlock calculated advance: $advance $ascent $descent');
   }
 
   // TODO(jlavrova): Why are we using separate properties instead of `rawFontBoundingBoxAscent` and `rawFontBoundingBoxDescent`?
@@ -1225,6 +1401,7 @@ class EllipsisBlock extends TextBlock {
     super._bidiLevel,
     super.clusterRange,
     super.textRange,
+    super.physicalTextRange,
     super.shiftFromLineStart,
     super.shiftFromSpanStart,
   );
@@ -1232,50 +1409,114 @@ class EllipsisBlock extends TextBlock {
 
 class TextLine {
   TextLine(
-    // TODO(mdebbar): Do we really need all of these cluster and text ranges?
     this.textClusterRange,
     this.whitespacesClusterRange,
-    this.hardLineBreak,
+    this.hardLineBreakClusterRange,
     this.lineNumber,
     this.textRange,
     this.whitespacesRange,
-    this.allLineTextRange,
-  );
+    this.hardLineBreakRange,
+    this.allLineTextRange, {
+    required this.isSyntheticEmptyLine,
+    required this.includesTrailingNewline,
+  });
+
+  /// True if this line ends with an explicit line break, or is the end of the
+  /// paragraph (matching dart:ui.LineMetrics and SkParagraph::endsWithHardLineBreak).
+  bool get hasHardLineBreak => hardLineBreakRange.isNotEmpty || lastLine;
 
   ui.LineMetrics getMetrics() {
     return ui.LineMetrics(
-      hardBreak: hardLineBreak,
+      hardBreak: hasHardLineBreak,
       ascent: fontBoundingBoxAscent,
       descent: fontBoundingBoxDescent,
-      // TODO(jlavrova): it was not implemented in SkParagraph either; kept it as is
+      // It was not implemented in SkParagraph either; kept it as is
       unscaledAscent: fontBoundingBoxAscent,
       height: advance.height,
       width: advance.width,
+      // TODO(jlavrova): This should be set to `formattingShift`, right?
+      //                 `advance.left` is always zero.
       left: advance.left,
-      baseline: advance.top + fontBoundingBoxAscent,
+      baseline: baseline,
       lineNumber: lineNumber,
     );
   }
+
+  double get baseline => advance.top + fontBoundingBoxAscent;
 
   double get height => fontBoundingBoxAscent + fontBoundingBoxDescent;
 
   final ClusterRange textClusterRange;
   final ClusterRange whitespacesClusterRange;
+  final ClusterRange hardLineBreakClusterRange;
   final ui.TextRange textRange;
   final ui.TextRange whitespacesRange;
+  final ui.TextRange hardLineBreakRange;
   final ui.TextRange allLineTextRange;
-  final bool hardLineBreak;
   final int lineNumber;
 
-  // TODO(mdebbar): What's the difference between this `advance` and `formattingShift`?
+  /// True if this line is an artificial empty line added after a trailing
+  /// newline at the end of the text (e.g. Line 1 in `'Hello\n'`).
+  ///
+  /// This synthetic line contains no text characters or visual glyphs of its
+  /// own; it exists solely to provide line metrics and caret positioning for the
+  /// empty line after `\n`. It must be skipped during selection box queries
+  /// (such as `getBoxesForRange`) to prevent generating phantom 0-width boxes.
+  final bool isSyntheticEmptyLine;
+
+  /// True if this line ends with the paragraph's terminal newline character
+  /// (e.g. Line 0 in `'Hello\n'`).
+  ///
+  /// Unlike [isSyntheticEmptyLine] (which describes the empty line *after* the
+  /// newline), this describes the real content line ending with `\n`.
+  /// It indicates that [allLineTextRange] should extend to include the trailing
+  /// `\n` character so that `getLineBoundary` covers the newline at EOF.
+  /// (For interior newlines like `'Hello\nWorld'`, [allLineTextRange] excludes
+  /// `\n` to prevent colliding with the next line's start position).
+  final bool includesTrailingNewline;
+
+  bool lastLine = false;
+
   ui.Rect advance = ui.Rect.zero;
   double fontBoundingBoxAscent = 0.0;
   double fontBoundingBoxDescent = 0.0;
-  double formattingShift = 0.0; // For centered or right aligned text
-  double trailingSpacesWidth = 0.0;
 
-  // TODO(mdebbar): Do we need blocks ordered visually?
+  double paintBoundsAscent = 0.0;
+  double paintBoundsDescent = 0.0;
+  double paintBoundsLeft = double.infinity;
+  double paintBoundsRight = double.negativeInfinity;
+
+  double formattingShift = 0.0; // For centered or right aligned text
+  late final double trailingSpacesWidth;
+
+  double get fullWidth => advance.width + formattingShift + trailingSpacesWidth;
+
   List<LineBlock> visualBlocks = <LineBlock>[];
+
+  void updateBoundingBox(LineBlock block) {
+    if (block is TextBlock) {
+      // Line always counts multiplied metrics.
+      fontBoundingBoxAscent = math.max(
+        fontBoundingBoxAscent,
+        block.multipliedFontBoundingBoxAscent,
+      );
+      fontBoundingBoxDescent = math.max(
+        fontBoundingBoxDescent,
+        block.multipliedFontBoundingBoxDescent,
+      );
+      paintBoundsAscent = math.max(paintBoundsAscent, block.paintBoundsAscent);
+      paintBoundsDescent = math.max(paintBoundsDescent, block.paintBoundsDescent);
+      paintBoundsLeft = math.min(paintBoundsLeft, block.paintBounds.left);
+      paintBoundsRight = math.max(paintBoundsRight, block.paintBounds.right);
+    } else if (block is PlaceholderBlock) {
+      fontBoundingBoxAscent = math.max(fontBoundingBoxAscent, block.ascent);
+      fontBoundingBoxDescent = math.max(fontBoundingBoxDescent, block.descent);
+      // There's no need to update paint bounds because placeholders aren't painted by the
+      // paragraph.
+    } else {
+      throw UnsupportedError('Unknown block type: $block');
+    }
+  }
 }
 
 extension DomTextMetricsExtension on DomTextMetrics {

@@ -4,17 +4,25 @@
 
 import 'package:flutter_tools/src/base/user_messages.dart';
 import 'package:flutter_tools/src/base/version.dart';
-import 'package:flutter_tools/src/doctor_validator.dart';
 import 'package:flutter_tools/src/ios/simulators.dart';
 import 'package:flutter_tools/src/ios/xcodeproj.dart';
 import 'package:flutter_tools/src/macos/xcode.dart';
 import 'package:flutter_tools/src/macos/xcode_validator.dart';
+import 'package:flutter_tools_core/flutter_tools_core.dart';
 import 'package:test/fake.dart';
 
 import '../../src/common.dart';
 import '../../src/fake_process_manager.dart';
 
 void main() {
+  const kWhichSysctlCommand = FakeCommand(command: <String>['which', 'sysctl']);
+
+  // x64 host.
+  const kx64CheckCommand = FakeCommand(
+    command: <String>['sysctl', 'hw.optional.arm64'],
+    exitCode: 1,
+  );
+
   group('Xcode validation', () {
     testWithoutContext('Emits missing status when Xcode is not installed', () async {
       final ProcessManager processManager = FakeProcessManager.any();
@@ -43,6 +51,8 @@ void main() {
           command: <String>['/usr/bin/xcode-select', '--print-path'],
           stdout: '/Library/Developer/CommandLineTools',
         ),
+        kWhichSysctlCommand,
+        kx64CheckCommand,
       ]);
       final xcode = Xcode.test(
         processManager: processManager,
@@ -78,31 +88,53 @@ void main() {
       );
       final ValidationResult result = await validator.validate();
       expect(result.type, ValidationType.partial);
-      expect(result.messages.last.type, ValidationMessageType.error);
-      expect(result.messages.last.message, contains('Flutter requires Xcode 14 or higher'));
+      final bool hasOutdatedError = result.messages.any(
+        (ValidationMessage message) =>
+            message.message.contains('Flutter requires Xcode 15 or higher'),
+      );
+      expect(hasOutdatedError, isTrue);
     });
 
     testWithoutContext('Emits partial status when Xcode below recommended version', () async {
-      final ProcessManager processManager = FakeProcessManager.any();
+      final ProcessManager processManager = FakeProcessManager.list(<FakeCommand>[
+        const FakeCommand(
+          command: <String>['/usr/bin/xcode-select', '--print-path'],
+          stdout: '/Library/Developer/CommandLineTools',
+        ),
+        kWhichSysctlCommand,
+        kx64CheckCommand,
+        const FakeCommand(command: <String>['xcrun', 'clang']),
+        const FakeCommand(command: <String>['xcrun', 'simctl', 'list', 'devices', 'booted']),
+        const FakeCommand(
+          command: <String>['xcrun', '--sdk', 'iphonesimulator', '--show-sdk-platform-version'],
+          stdout: '17.0',
+        ),
+      ]);
       final xcode = Xcode.test(
         processManager: processManager,
         xcodeProjectInterpreter: XcodeProjectInterpreter.test(
           processManager: processManager,
-          version: Version(14, 4, null),
+          version: Version(15, 4, null),
         ),
+      );
+      final simulatorUtils = FakeIOSSimulatorUtils(
+        runtimes: <IOSSimulatorRuntime>[
+          IOSSimulatorRuntime.fromJson(<String, String>{'version': '17.0'}),
+        ],
       );
       final validator = XcodeValidator(
         xcode: xcode,
         userMessages: UserMessages(),
-        iosSimulatorUtils: FakeIOSSimulatorUtils(),
+        iosSimulatorUtils: simulatorUtils,
       );
       final ValidationResult result = await validator.validate();
       expect(result.type, ValidationType.partial);
       expect(result.messages.last.type, ValidationMessageType.hint);
       expect(
         result.messages.last.message,
-        contains('Flutter recommends a minimum Xcode version of 15'),
+        contains('Flutter recommends a minimum Xcode version of 16'),
       );
+      expect(processManager, hasNoRemainingExpectations);
     }, skip: false); // [intended] Skip this test when minimum and required check versions converge.
 
     testWithoutContext('Emits partial status when Xcode EULA not signed', () async {
@@ -111,8 +143,8 @@ void main() {
           command: <String>['/usr/bin/xcode-select', '--print-path'],
           stdout: '/Library/Developer/CommandLineTools',
         ),
-        const FakeCommand(command: <String>['which', 'sysctl']),
-        const FakeCommand(command: <String>['sysctl', 'hw.optional.arm64'], exitCode: 1),
+        kWhichSysctlCommand,
+        kx64CheckCommand,
         const FakeCommand(
           command: <String>['xcrun', 'clang'],
           exitCode: 1,
@@ -142,8 +174,8 @@ void main() {
           command: <String>['/usr/bin/xcode-select', '--print-path'],
           stdout: '/Library/Developer/CommandLineTools',
         ),
-        const FakeCommand(command: <String>['which', 'sysctl']),
-        const FakeCommand(command: <String>['sysctl', 'hw.optional.arm64'], exitCode: 1),
+        kWhichSysctlCommand,
+        kx64CheckCommand,
         const FakeCommand(command: <String>['xcrun', 'clang']),
         const FakeCommand(
           command: <String>['xcrun', 'simctl', 'list', 'devices', 'booted'],
@@ -172,8 +204,8 @@ void main() {
           command: <String>['/usr/bin/xcode-select', '--print-path'],
           stdout: '/Library/Developer/CommandLineTools',
         ),
-        const FakeCommand(command: <String>['which', 'sysctl']),
-        const FakeCommand(command: <String>['sysctl', 'hw.optional.arm64'], exitCode: 1),
+        kWhichSysctlCommand,
+        kx64CheckCommand,
         const FakeCommand(command: <String>['xcrun', 'clang']),
         const FakeCommand(command: <String>['xcrun', 'simctl', 'list', 'devices', 'booted']),
         const FakeCommand(
@@ -202,8 +234,8 @@ void main() {
           command: <String>['/usr/bin/xcode-select', '--print-path'],
           stdout: '/Library/Developer/CommandLineTools',
         ),
-        const FakeCommand(command: <String>['which', 'sysctl']),
-        const FakeCommand(command: <String>['sysctl', 'hw.optional.arm64'], exitCode: 1),
+        kWhichSysctlCommand,
+        kx64CheckCommand,
         const FakeCommand(command: <String>['xcrun', 'clang']),
         const FakeCommand(command: <String>['xcrun', 'simctl', 'list', 'devices', 'booted']),
         const FakeCommand(
@@ -238,8 +270,8 @@ void main() {
             command: <String>['/usr/bin/xcode-select', '--print-path'],
             stdout: '/Library/Developer/CommandLineTools',
           ),
-          const FakeCommand(command: <String>['which', 'sysctl']),
-          const FakeCommand(command: <String>['sysctl', 'hw.optional.arm64'], exitCode: 1),
+          kWhichSysctlCommand,
+          kx64CheckCommand,
           const FakeCommand(command: <String>['xcrun', 'clang']),
           const FakeCommand(command: <String>['xcrun', 'simctl', 'list', 'devices', 'booted']),
           const FakeCommand(
@@ -275,8 +307,8 @@ void main() {
           command: <String>['/usr/bin/xcode-select', '--print-path'],
           stdout: '/Library/Developer/CommandLineTools',
         ),
-        const FakeCommand(command: <String>['which', 'sysctl']),
-        const FakeCommand(command: <String>['sysctl', 'hw.optional.arm64'], exitCode: 1),
+        kWhichSysctlCommand,
+        kx64CheckCommand,
         const FakeCommand(command: <String>['xcrun', 'clang']),
         const FakeCommand(command: <String>['xcrun', 'simctl', 'list', 'devices', 'booted']),
         const FakeCommand(

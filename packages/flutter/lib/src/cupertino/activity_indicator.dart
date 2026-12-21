@@ -118,9 +118,8 @@ class _CupertinoActivityIndicatorState extends State<CupertinoActivityIndicator>
 
   @override
   Widget build(BuildContext context) {
-    return SizedBox(
-      height: widget.radius * 2,
-      width: widget.radius * 2,
+    return SizedBox.square(
+      dimension: widget.radius * 2,
       child: CustomPaint(
         painter: _CupertinoActivityIndicatorPainter(
           position: _controller,
@@ -286,9 +285,8 @@ class _CupertinoLinearActivityIndicator extends CustomPainter {
     // Draw the progress portion of the bar.
     if (progress > 0) {
       canvas.drawRRect(
-        BorderRadius.all(
-          Radius.circular(size.height / 2),
-        ).toRRect(Offset.zero & Size(clampDouble(progress, 0.0, 1.0) * size.width, size.height)),
+        BorderRadius.all(Radius.circular(size.height / 2))
+            .toRRect(Offset.zero & Size(clampDouble(progress, 0.0, 1.0) * size.width, size.height)),
         _progressPaint,
       );
     }

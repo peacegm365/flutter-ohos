@@ -13,6 +13,7 @@ import 'package:flutter/rendering.dart';
 import 'package:flutter/scheduler.dart';
 import 'package:flutter/services.dart';
 import 'package:flutter_test/flutter_test.dart';
+import 'package:leak_tracker_flutter_testing/leak_tracker_flutter_testing.dart';
 import 'package:matcher/expect.dart' as matcher;
 import 'package:matcher/src/expect/async_matcher.dart';
 
@@ -24,6 +25,7 @@ void main() {
       final completer = Completer<void>();
       final Future<void> future = expectLater(null, FakeMatcher(completer));
       String? result;
+      // ignore: unawaited_futures
       future.then<void>((void value) {
         result = '123';
       });
@@ -43,6 +45,7 @@ void main() {
         skip: 'testing skip',
       ); // [intended] API testing
       var completed = false;
+      // ignore: unawaited_futures
       future.then<void>((_) {
         completed = true;
       });
@@ -88,6 +91,7 @@ void main() {
       int count;
 
       final test = AnimationController(duration: const Duration(milliseconds: 5100), vsync: tester);
+      addTearDown(test.dispose);
       count = await tester.pumpAndSettle(const Duration(seconds: 1));
       expect(count, 1); // it always pumps at least one frame
 
@@ -242,6 +246,7 @@ void main() {
       duration: const Duration(seconds: 1),
       vsync: const TestVSync(),
     );
+    addTearDown(controller.dispose);
     expect(tester.hasRunningAnimations, isFalse);
     controller.forward();
     expect(tester.hasRunningAnimations, isTrue);
@@ -253,11 +258,21 @@ void main() {
     expect(tester.hasRunningAnimations, isFalse);
   });
 
+  testWidgets(
+    'hasRunningAnimations is false when the transient callback does not schedule new frames',
+    (WidgetTester tester) async {
+      assert(!tester.hasRunningAnimations);
+      tester.binding.scheduleFrameCallback((_) {}, scheduleNewFrame: false);
+      expect(tester.hasRunningAnimations, false);
+    },
+  );
+
   testWidgets('pumpAndSettle control test', (WidgetTester tester) async {
     final controller = AnimationController(
       duration: const Duration(minutes: 525600),
       vsync: const TestVSync(),
     );
+    addTearDown(controller.dispose);
     expect(await tester.pumpAndSettle(), 1);
     controller.forward();
     try {
@@ -374,7 +389,10 @@ void main() {
     });
 
     testWidgets('disallows re-entry', (WidgetTester tester) async {
+      // This test requires the first runAsync to not have finished
+      // in order to test re-entry.
       final completer = Completer<void>();
+      // ignore: unawaited_futures
       tester.runAsync<void>(() => completer.future);
       expect(() => tester.runAsync(() async {}), throwsA(isA<TestFailure>()));
       completer.complete();
@@ -433,7 +451,7 @@ void main() {
         void onCallback() {
           if (--pendingCallbacks == 0) {
             testZone.run(() {
-              callbacksDone.complete(null);
+              callbacksDone.complete();
             });
           }
         }
@@ -522,6 +540,7 @@ void main() {
   testWidgets('verifyTickersWereDisposed control test', (WidgetTester tester) async {
     late FlutterError error;
     final Ticker ticker = tester.createTicker((Duration duration) {});
+    addTearDown(ticker.dispose);
     ticker.start();
     try {
       tester.verifyTickersWereDisposed('');
@@ -559,34 +578,26 @@ void main() {
   group('testWidgets variants work', () {
     var numberOfVariationsRun = 0;
 
-    testWidgets(
-      'variant tests run all values provided',
-      (WidgetTester tester) async {
-        if (debugDefaultTargetPlatformOverride == null) {
-          expect(numberOfVariationsRun, equals(TargetPlatform.values.length));
-        } else {
-          numberOfVariationsRun += 1;
-        }
-      },
-      variant: TargetPlatformVariant(TargetPlatform.values.toSet()),
-    );
+    testWidgets('variant tests run all values provided', (WidgetTester tester) async {
+      if (debugDefaultTargetPlatformOverride == null) {
+        expect(numberOfVariationsRun, equals(TargetPlatform.values.length));
+      } else {
+        numberOfVariationsRun += 1;
+      }
+    }, variant: TargetPlatformVariant(TargetPlatform.values.toSet()));
 
-    testWidgets(
-      'variant tests have descriptions with details',
-      (WidgetTester tester) async {
-        if (debugDefaultTargetPlatformOverride == null) {
-          expect(tester.testDescription, equals('variant tests have descriptions with details'));
-        } else {
-          expect(
-            tester.testDescription,
-            equals(
-              'variant tests have descriptions with details (variant: $debugDefaultTargetPlatformOverride)',
-            ),
-          );
-        }
-      },
-      variant: TargetPlatformVariant(TargetPlatform.values.toSet()),
-    );
+    testWidgets('variant tests have descriptions with details', (WidgetTester tester) async {
+      if (debugDefaultTargetPlatformOverride == null) {
+        expect(tester.testDescription, equals('variant tests have descriptions with details'));
+      } else {
+        expect(
+          tester.testDescription,
+          equals(
+            'variant tests have descriptions with details (variant: $debugDefaultTargetPlatformOverride)',
+          ),
+        );
+      }
+    }, variant: TargetPlatformVariant(TargetPlatform.values.toSet()));
   });
 
   group('TargetPlatformVariant', () {
@@ -601,14 +612,10 @@ void main() {
       expect(debugDefaultTargetPlatformOverride, equals(origTargetPlatform));
     });
 
-    testWidgets(
-      'TargetPlatformVariant.only tests given value',
-      (WidgetTester tester) async {
-        expect(debugDefaultTargetPlatformOverride, equals(TargetPlatform.iOS));
-        expect(defaultTargetPlatform, equals(TargetPlatform.iOS));
-      },
-      variant: TargetPlatformVariant.only(TargetPlatform.iOS),
-    );
+    testWidgets('TargetPlatformVariant.only tests given value', (WidgetTester tester) async {
+      expect(debugDefaultTargetPlatformOverride, equals(TargetPlatform.iOS));
+      expect(defaultTargetPlatform, equals(TargetPlatform.iOS));
+    }, variant: TargetPlatformVariant.only(TargetPlatform.iOS));
 
     group('all', () {
       testWidgets('TargetPlatformVariant.all tests run all variants', (WidgetTester tester) async {
@@ -674,13 +681,14 @@ void main() {
         expect(timer.isActive, true);
       }, () {});
 
+      binding.postTest();
+
       expect(flutterErrorDetails.exception, isA<AssertionError>());
       expect(
         (flutterErrorDetails.exception as AssertionError).message,
         'A Timer is still pending even after the widget tree was disposed.',
       );
-      expect(binding.inTest, true);
-      binding.postTest();
+      expect(binding.inTest, false);
     });
   });
 
@@ -792,19 +800,22 @@ void main() {
     expect(find.byType(View), findsNothing);
   });
 
-  testWidgets('passing a view to pumpWidget with wrapWithView: true throws', (
-    WidgetTester tester,
-  ) async {
-    await tester.pumpWidget(View(view: FakeView(tester.view), child: const SizedBox.shrink()));
-    expect(
-      tester.takeException(),
-      isFlutterError.having(
-        (FlutterError e) => e.message,
-        'message',
-        contains('consider setting the "wrapWithView" parameter of that method to false'),
-      ),
-    );
-  });
+  testWidgets(
+    'passing a view to pumpWidget with wrapWithView: true throws',
+    experimentalLeakTesting: LeakTesting.settings
+        .withIgnoredAll(), // leaking by design because of exception
+    (WidgetTester tester) async {
+      await tester.pumpWidget(View(view: FakeView(tester.view), child: const SizedBox.shrink()));
+      expect(
+        tester.takeException(),
+        isFlutterError.having(
+          (FlutterError e) => e.message,
+          'message',
+          contains('consider setting the "wrapWithView" parameter of that method to false'),
+        ),
+      );
+    },
+  );
 
   testWidgets('can pass a View to pumpWidget when wrapWithView: false', (
     WidgetTester tester,
@@ -814,6 +825,27 @@ void main() {
       View(view: tester.view, child: const SizedBox.shrink()),
     );
     expect(find.byType(View), findsOne);
+  });
+
+  group('Leak tests', () {
+    // Regression test for https://github.com/flutter/flutter/issues/169119.
+    testWidgets('Does not leak if restorationManager is accessed', (WidgetTester tester) async {
+      var counterByWidgets = 0;
+      final RestorationManager managerByWidgets = WidgetsBinding.instance.restorationManager;
+      expect(managerByWidgets, isA<TestRestorationManager>());
+      managerByWidgets.addListener(() => counterByWidgets++);
+      managerByWidgets.notifyListeners();
+      expect(counterByWidgets, 1);
+
+      var counterByServices = 0;
+      final RestorationManager managerByServices = ServicesBinding.instance.restorationManager;
+      expect(managerByServices, isA<TestRestorationManager>());
+      managerByServices.addListener(() => counterByServices++);
+      managerByServices.notifyListeners();
+      expect(counterByServices, 1);
+
+      // Passes if no leaks are detected.
+    });
   });
 }
 

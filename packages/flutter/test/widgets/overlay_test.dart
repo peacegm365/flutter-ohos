@@ -883,8 +883,7 @@ void main() {
                 error.diagnostics[2].toStringDeep(),
                 equalsIgnoringHashCodes(
                   'The most common way to add an Overlay to an application is to\n'
-                  'include a MaterialApp, CupertinoApp or Navigator widget in the\n'
-                  'runApp() call.\n',
+                  'include a WidgetsApp or Navigator widget in the runApp() call.\n',
                 ),
               );
               expect(error.diagnostics[3], isA<DiagnosticsProperty<Widget>>());
@@ -898,8 +897,7 @@ void main() {
                   '   Container widgets require an Overlay widget ancestor for correct\n'
                   '   operation.\n'
                   '   The most common way to add an Overlay to an application is to\n'
-                  '   include a MaterialApp, CupertinoApp or Navigator widget in the\n'
-                  '   runApp() call.\n'
+                  '   include a WidgetsApp or Navigator widget in the runApp() call.\n'
                   '   The specific widget that failed to find an overlay was:\n'
                   '     Container\n'
                   '   The context from which that widget was searching for an overlay\n'
@@ -1675,8 +1673,7 @@ void main() {
         '   Some widgets require an Overlay widget ancestor for correct\n'
         '   operation.\n'
         '   The most common way to add an Overlay to an application is to\n'
-        '   include a MaterialApp, CupertinoApp or Navigator widget in the\n'
-        '   runApp() call.\n'
+        '   include a WidgetsApp or Navigator widget in the runApp() call.\n'
         '   The context from which that widget was searching for an overlay\n'
         '   was:\n'
         '     Builder\n',
@@ -1728,7 +1725,7 @@ void main() {
           '   An overlay lets widgets float on top of other widget children.\n'
           '   To introduce an Overlay widget, you can either directly include\n'
           '   one, or use a widget that contains an Overlay itself, such as a\n'
-          '   Navigator, WidgetApp, MaterialApp, or CupertinoApp.\n'
+          '   Navigator or WidgetsApp.\n'
           '   The specific widget that could not find a Overlay ancestor was:\n'
           '     Builder\n'
           '   The ancestors of this widget were:\n'
@@ -1927,6 +1924,54 @@ void main() {
     );
   });
 
+  testWidgets(
+    'Overlay.wrap with alwaysSizeToContent is sized by child in loose constraint environment',
+    (WidgetTester tester) async {
+      await tester.pumpWidget(
+        Directionality(
+          textDirection: TextDirection.ltr,
+          child: UnconstrainedBox(
+            child: ConstrainedBox(
+              constraints: BoxConstraints.loose(const Size(800, 600)),
+              child: Overlay.wrap(
+                alwaysSizeToContent: true,
+                child: const SizedBox(width: 123, height: 456),
+              ),
+            ),
+          ),
+        ),
+      );
+
+      expect(tester.getSize(find.byType(Overlay)), const Size(123, 456));
+    },
+  );
+
+  testWidgets('Overlay with alwaysSizeToContent throws without sizing child', (
+    WidgetTester tester,
+  ) async {
+    final errors = <FlutterErrorDetails>[];
+    final FlutterExceptionHandler? oldHandler = FlutterError.onError;
+    FlutterError.onError = errors.add;
+
+    await tester.pumpWidget(
+      Directionality(
+        textDirection: TextDirection.ltr,
+        child: UnconstrainedBox(
+          child: ConstrainedBox(
+            constraints: BoxConstraints.loose(const Size(800, 600)),
+            child: const Overlay(alwaysSizeToContent: true),
+          ),
+        ),
+      ),
+    );
+    FlutterError.onError = oldHandler;
+
+    expect(
+      errors.first.toString().replaceAll('\n', ' '),
+      contains('Overlay was asked to size itself to content but does not have a suitable child.'),
+    );
+  });
+
   testWidgets('Overlay is not visible from sub-views', (WidgetTester tester) async {
     OverlayState? outsideView;
     OverlayState? insideView;
@@ -1965,6 +2010,30 @@ void main() {
     expect(outsideViewAnchor, isNotNull);
     expect(outsideView, isNull);
     expect(insideView, isNull);
+  });
+
+  testWidgets('Overlay does not crash at zero area', (WidgetTester tester) async {
+    final overlayEntry1 = OverlayEntry(builder: (_) => const Text('X'));
+    final overlayEntry2 = OverlayEntry(builder: (_) => const Text('Y'));
+    addTearDown(
+      () => overlayEntry1
+        ..remove()
+        ..dispose(),
+    );
+    addTearDown(
+      () => overlayEntry2
+        ..remove()
+        ..dispose(),
+    );
+    await tester.pumpWidget(
+      Directionality(
+        textDirection: TextDirection.ltr,
+        child: Center(
+          child: SizedBox.shrink(child: Overlay(initialEntries: [overlayEntry1, overlayEntry2])),
+        ),
+      ),
+    );
+    expect(tester.getSize(find.byType(Overlay)), Size.zero);
   });
 }
 

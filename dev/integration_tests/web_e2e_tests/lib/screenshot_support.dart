@@ -20,9 +20,9 @@ Future<void> runTestWithScreenshots({
 }) async {
   final driver = await FlutterDriver.connect() as WebFlutterDriver;
 
-  (await driver.webDriver.window).setSize(Rectangle<int>(0, 0, browserWidth, browserHeight));
+  await (await driver.webDriver.window).setSize(Rectangle<int>(0, 0, browserWidth, browserHeight));
 
-  test.integrationDriver(
+  await test.integrationDriver(
     driver: driver,
     onScreenshot:
         (String screenshotName, List<int> screenshotBytes, [Map<String, Object?>? args]) async {

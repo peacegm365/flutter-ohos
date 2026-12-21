@@ -252,6 +252,12 @@ class Rasterizer final : public SnapshotDelegate,
   void NotifyLowMemoryWarning() const;
 
   //----------------------------------------------------------------------------
+  /// @brief      Clears any cached render targets and textures associated with
+  ///             the current surface.
+  ///
+  void ClearRenderTargetCache() const;
+
+  //----------------------------------------------------------------------------
   /// @brief      Gets a weak pointer to the rasterizer. The rasterizer may only
   ///             be accessed on the raster task runner.
   ///
@@ -646,13 +652,26 @@ class Rasterizer final : public SnapshotDelegate,
       const SkImageInfo& image_info) override;
 
   // |SnapshotDelegate|
-  void MakeRasterSnapshot(sk_sp<DisplayList> display_list,
-                          DlISize picture_size,
-                          std::function<void(sk_sp<DlImage>)> callback,
-                          SnapshotPixelFormat pixel_format) override;
+  void MakeSkiaSnapshot(sk_sp<DisplayList> display_list,
+                        DlISize picture_size,
+                        std::function<void(sk_sp<SkImage>)> callback,
+                        SnapshotPixelFormat pixel_format) override;
 
   // |SnapshotDelegate|
-  sk_sp<DlImage> MakeRasterSnapshotSync(
+  sk_sp<SkImage> MakeSkiaSnapshotSync(
+      sk_sp<DisplayList> display_list,
+      DlISize picture_size,
+      SnapshotPixelFormat pixel_format) override;
+
+  // |SnapshotDelegate|
+  void MakeImpellerSnapshot(
+      sk_sp<DisplayList> display_list,
+      DlISize picture_size,
+      std::function<void(std::shared_ptr<impeller::Texture>)> callback,
+      SnapshotPixelFormat pixel_format) override;
+
+  // |SnapshotDelegate|
+  std::shared_ptr<impeller::Texture> MakeImpellerSnapshotSync(
       sk_sp<DisplayList> display_list,
       DlISize picture_size,
       SnapshotPixelFormat pixel_format) override;
@@ -661,8 +680,14 @@ class Rasterizer final : public SnapshotDelegate,
   sk_sp<SkImage> ConvertToRasterImage(sk_sp<SkImage> image) override;
 
   // |SnapshotDelegate|
-  sk_sp<DlImage> MakeTextureImage(sk_sp<SkImage> image,
-                                  SnapshotPixelFormat pixel_format) override;
+  sk_sp<SkImage> MakeSkiaTextureImage(
+      sk_sp<SkImage> image,
+      SnapshotPixelFormat pixel_format) override;
+
+  // |SnapshotDelegate|
+  std::shared_ptr<impeller::Texture> MakeImpellerTextureImage(
+      sk_sp<SkImage> image,
+      SnapshotPixelFormat pixel_format) override;
 
   // |SnapshotDelegate|
   void CacheRuntimeStage(

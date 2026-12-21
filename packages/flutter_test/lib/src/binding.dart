@@ -132,20 +132,28 @@ mixin TestDefaultBinaryMessengerBinding on BindingBase, ServicesBinding {
   }
 }
 
-/// Accessibility announcement data passed to [SemanticsService.announce] captured in a test.
+/// Accessibility announcement data passed to [SemanticsService.sendAnnouncement] captured in a test.
 ///
 /// This class is intended to be used by the testing API to store the announcements
 /// in a structured form so that tests can verify announcement details. The fields
-/// of this class correspond to parameters of the [SemanticsService.announce] method.
+/// of this class correspond to parameters of the [SemanticsService.sendAnnouncement] method.
 ///
 /// See also:
 ///
 ///  * [WidgetTester.takeAnnouncements], which is the test API that uses this class.
 class CapturedAccessibilityAnnouncement {
-  const CapturedAccessibilityAnnouncement._(this.message, this.textDirection, this.assertiveness);
+  const CapturedAccessibilityAnnouncement._(
+    this.message,
+    this.viewId,
+    this.textDirection,
+    this.assertiveness,
+  );
 
   /// The accessibility message announced by the framework.
   final String message;
+
+  /// The ID of the view that the announcement was sent to.
+  final int viewId;
 
   /// The direction in which the text of the [message] flows.
   final TextDirection textDirection;
@@ -155,16 +163,22 @@ class CapturedAccessibilityAnnouncement {
 }
 
 class _TestFlutterView implements FlutterView {
-  _TestFlutterView({required this.controller, required TestPlatformDispatcher platformDispatcher})
-    : _platformDispatcher = platformDispatcher,
-      _viewId = _nextViewId++ {
+  _TestFlutterView({
+    required this.controller,
+    required TestPlatformDispatcher platformDispatcher,
+    this.constraints,
+    this.onRender,
+  }) : _platformDispatcher = platformDispatcher,
+       _viewId = _nextViewId++ {
     platformDispatcher.addTestView(this);
   }
 
   static int _nextViewId = 1;
   final BaseWindowController controller;
   final TestPlatformDispatcher _platformDispatcher;
+  final BoxConstraints? constraints;
   final int _viewId;
+  final void Function(Size? size)? onRender;
 
   @override
   double get devicePixelRatio => display.devicePixelRatio;
@@ -182,7 +196,14 @@ class _TestFlutterView implements FlutterView {
   ui.ViewPadding get padding => ui.ViewPadding.zero;
 
   @override
-  ui.ViewConstraints get physicalConstraints => ui.ViewConstraints.tight(physicalSize);
+  ui.ViewConstraints get physicalConstraints => constraints != null
+      ? ui.ViewConstraints(
+          minWidth: constraints!.minWidth * devicePixelRatio,
+          maxWidth: constraints!.maxWidth * devicePixelRatio,
+          minHeight: constraints!.minHeight * devicePixelRatio,
+          maxHeight: constraints!.maxHeight * devicePixelRatio,
+        )
+      : ui.ViewConstraints.tight(physicalSize);
 
   @override
   ui.Size get physicalSize => controller.contentSize * devicePixelRatio;
@@ -203,7 +224,12 @@ class _TestFlutterView implements FlutterView {
   ui.ViewPadding get viewPadding => ui.ViewPadding.zero;
 
   @override
-  void render(ui.Scene scene, {ui.Size? size}) {}
+  ui.DisplayCornerRadii? get displayCornerRadii => null;
+
+  @override
+  void render(ui.Scene scene, {ui.Size? size}) {
+    onRender?.call(size);
+  }
 
   @override
   void updateSemantics(ui.SemanticsUpdate update) {}
@@ -247,12 +273,12 @@ mixin _ChildWindowHierarchyMixin {
     var foundPopup = false;
     for (final BaseWindowController child in _children) {
       switch (child) {
-        case final RegularWindowController regularChild:
+        case final WindowController regularChild:
           if (foundPopup) {
             // Already found a popup, skip anything else.
             break;
           }
-          activateable = (regularChild as _TestRegularWindowController).getFirstActivatableChild();
+          activateable = (regularChild as _TestWindowController).getFirstActivatableChild();
         case final DialogWindowController dialogChild:
           // Always return the first dialog found.
           return (dialogChild as _TestDialogWindowController).getFirstActivatableChild();
@@ -265,6 +291,13 @@ mixin _ChildWindowHierarchyMixin {
           }
           activateable = (popupChild as _TestPopupWindowController).getFirstActivatableChild();
           foundPopup = true;
+        case final SatelliteWindowController satelliteChild:
+          if (foundPopup) {
+            // Already found a popup, skip anything else.
+            break;
+          }
+          activateable = (satelliteChild as _TestSatelliteWindowController)
+              .getFirstActivatableChild();
       }
     }
 
@@ -272,27 +305,30 @@ mixin _ChildWindowHierarchyMixin {
   }
 }
 
-class _TestRegularWindowController extends RegularWindowController with _ChildWindowHierarchyMixin {
-  _TestRegularWindowController({
-    required RegularWindowControllerDelegate delegate,
+class _TestWindowController extends WindowController with _ChildWindowHierarchyMixin {
+  _TestWindowController({
+    required this._delegate,
     required TestPlatformDispatcher platformDispatcher,
     required this.windowingOwner,
-    Size? preferredSize,
-    BoxConstraints? preferredConstraints,
+    Size? size,
+    BoxConstraints? constraints,
     String? title,
-  }) : _delegate = delegate,
-       _size = preferredSize ?? const Size(800, 600),
-       _constraints = preferredConstraints ?? BoxConstraints.loose(const Size(1920, 1080)),
+  }) : _size = size ?? const Size(800, 600),
+       _constraints = constraints ?? BoxConstraints.loose(const Size(1920, 1080)),
        _title = title ?? 'Test Window',
        super.empty() {
     _constrainToBounds();
-    rootView = _TestFlutterView(controller: this, platformDispatcher: platformDispatcher);
+    rootView = _TestFlutterView(
+      controller: this,
+      platformDispatcher: platformDispatcher,
+      constraints: _constraints,
+    );
 
     // Automatically activate the window when created.
     activate();
   }
 
-  final RegularWindowControllerDelegate _delegate;
+  final WindowControllerDelegate _delegate;
   final _TestWindowingOwner windowingOwner;
   Size _size;
   BoxConstraints _constraints;
@@ -381,7 +417,12 @@ class _TestRegularWindowController extends RegularWindowController with _ChildWi
   }
 
   @override
+  bool get isDestroyed => _destroyed;
+  bool _destroyed = false;
+
+  @override
   void destroy() {
+    _destroyed = true;
     _delegate.onWindowDestroyed();
     removeAllChildren();
     windowingOwner.deactivateWindowController(this);
@@ -393,10 +434,12 @@ void _addChildToParent(BaseWindowController? parent, BaseWindowController child)
     switch (parent) {
       case final DialogWindowController testParent:
         (testParent as _TestDialogWindowController).addChild(child);
-      case final RegularWindowController testParent:
-        (testParent as _TestRegularWindowController).addChild(child);
+      case final WindowController testParent:
+        (testParent as _TestWindowController).addChild(child);
       case final PopupWindowController testParent:
         (testParent as _TestPopupWindowController).addChild(child);
+      case final SatelliteWindowController testParent:
+        (testParent as _TestSatelliteWindowController).addChild(child);
       case TooltipWindowController _:
         fail('TooltipWindowController cannot be a parent of another window controller.');
     }
@@ -408,10 +451,12 @@ void _removeChildFromParent(BaseWindowController? parent, BaseWindowController c
     switch (parent) {
       case final DialogWindowController testParent:
         (testParent as _TestDialogWindowController).removeChild(child);
-      case final RegularWindowController testParent:
-        (testParent as _TestRegularWindowController).removeChild(child);
+      case final WindowController testParent:
+        (testParent as _TestWindowController).removeChild(child);
       case final PopupWindowController testParent:
         (testParent as _TestPopupWindowController).removeChild(child);
+      case final SatelliteWindowController testParent:
+        (testParent as _TestSatelliteWindowController).removeChild(child);
       case TooltipWindowController _:
         fail('TooltipWindowController cannot be a parent of another window controller.');
     }
@@ -420,21 +465,24 @@ void _removeChildFromParent(BaseWindowController? parent, BaseWindowController c
 
 class _TestDialogWindowController extends DialogWindowController with _ChildWindowHierarchyMixin {
   _TestDialogWindowController({
-    required DialogWindowControllerDelegate delegate,
+    required this._delegate,
     required TestPlatformDispatcher platformDispatcher,
     required this.windowingOwner,
     BaseWindowController? parent,
-    Size? preferredSize,
-    BoxConstraints? preferredConstraints,
+    Size? size,
+    BoxConstraints? constraints,
     String? title,
-  }) : _delegate = delegate,
-       _parent = parent,
-       _size = preferredSize ?? const Size(800, 600),
-       _constraints = preferredConstraints ?? BoxConstraints.loose(const Size(1920, 1080)),
+  }) : _parent = parent,
+       _size = size ?? const Size(800, 600),
+       _constraints = constraints ?? BoxConstraints.loose(const Size(1920, 1080)),
        _title = title ?? 'Test Window',
        super.empty() {
     _constrainToBounds();
-    rootView = _TestFlutterView(controller: this, platformDispatcher: platformDispatcher);
+    rootView = _TestFlutterView(
+      controller: this,
+      platformDispatcher: platformDispatcher,
+      constraints: _constraints,
+    );
     _addChildToParent(parent, this);
 
     // Automatically activate the window when created.
@@ -510,7 +558,12 @@ class _TestDialogWindowController extends DialogWindowController with _ChildWind
   }
 
   @override
+  bool get isDestroyed => _destroyed;
+  bool _destroyed = false;
+
+  @override
   void destroy() {
+    _destroyed = true;
     _delegate.onWindowDestroyed();
     removeAllChildren();
     windowingOwner.deactivateWindowController(this);
@@ -518,51 +571,46 @@ class _TestDialogWindowController extends DialogWindowController with _ChildWind
   }
 }
 
-class _TestPopupWindowController extends PopupWindowController with _ChildWindowHierarchyMixin {
-  _TestPopupWindowController({
-    required PopupWindowControllerDelegate delegate,
+class _TestTooltipWindowController extends TooltipWindowController with _ChildWindowHierarchyMixin {
+  _TestTooltipWindowController({
+    required this._delegate,
     required TestPlatformDispatcher platformDispatcher,
     required this.windowingOwner,
-    required BoxConstraints preferredConstraints,
-    required ui.Rect anchorRect,
-    required WindowPositioner positioner,
+    required this._constraints,
+    required this._anchorRect,
+    required this._positioner,
     required BaseWindowController parent,
-  }) : _delegate = delegate,
-       _constraints = preferredConstraints,
-       _anchorRect = anchorRect,
-       _positioner = positioner,
-       _parent = parent,
+  }) : _parent = parent,
        super.empty() {
-    rootView = _TestFlutterView(controller: this, platformDispatcher: platformDispatcher);
+    rootView = _TestFlutterView(
+      controller: this,
+      platformDispatcher: platformDispatcher,
+      constraints: _constraints,
+      onRender: (size) {
+        if (_lastRenderedSize != size) {
+          _lastRenderedSize = size;
+          scheduleMicrotask(() {
+            notifyListeners();
+          });
+        }
+      },
+    );
     _addChildToParent(parent, this);
-
-    // Automatically activate the window when created.
-    activate();
   }
 
-  final PopupWindowControllerDelegate _delegate;
+  final TooltipWindowControllerDelegate _delegate;
   final _TestWindowingOwner windowingOwner;
   BoxConstraints _constraints;
-  // ignore: unused_field
-  final ui.Rect _anchorRect;
-  // ignore: unused_field
-  final WindowPositioner _positioner;
+  ui.Rect _anchorRect;
+  WindowPositioner _positioner;
   final BaseWindowController _parent;
+  Size? _lastRenderedSize;
 
   @override
-  Size get contentSize => _constraints.biggest;
+  Size get contentSize => _lastRenderedSize != null ? _lastRenderedSize! : _constraints.biggest;
 
   @override
   BaseWindowController get parent => _parent;
-
-  @override
-  bool get isActivated => windowingOwner.isWindowControllerActive(this);
-
-  @override
-  void activate() {
-    final BaseWindowController activated = windowingOwner.activateWindowController(this);
-    activated.notifyListeners();
-  }
 
   @override
   void setConstraints(BoxConstraints constraints) {
@@ -571,11 +619,198 @@ class _TestPopupWindowController extends PopupWindowController with _ChildWindow
   }
 
   @override
+  void updatePosition({Rect? anchorRect, WindowPositioner? positioner}) {
+    _anchorRect = anchorRect ?? _anchorRect;
+    _positioner = positioner ?? _positioner;
+  }
+
+  @override
+  bool get isDestroyed => _destroyed;
+  bool _destroyed = false;
+
+  @override
   void destroy() {
+    _destroyed = true;
     _delegate.onWindowDestroyed();
     removeAllChildren();
     windowingOwner.deactivateWindowController(this);
     _removeChildFromParent(parent, this);
+  }
+}
+
+class _TestPopupWindowController extends PopupWindowController with _ChildWindowHierarchyMixin {
+  _TestPopupWindowController({
+    required this._delegate,
+    required TestPlatformDispatcher platformDispatcher,
+    required this.windowingOwner,
+    required this._constraints,
+    required this._anchorRect,
+    required this._positioner,
+    required BaseWindowController parent,
+  }) : _parent = parent,
+       super.empty() {
+    rootView = _TestFlutterView(
+      controller: this,
+      platformDispatcher: platformDispatcher,
+      constraints: _constraints,
+      onRender: (size) {
+        if (_lastRenderedSize != size) {
+          _lastRenderedSize = size;
+          scheduleMicrotask(() {
+            notifyListeners();
+          });
+        }
+      },
+    );
+    _addChildToParent(parent, this);
+  }
+
+  final PopupWindowControllerDelegate _delegate;
+  final _TestWindowingOwner windowingOwner;
+  BoxConstraints _constraints;
+  ui.Rect _anchorRect;
+  WindowPositioner _positioner;
+  final BaseWindowController _parent;
+  Size? _lastRenderedSize;
+
+  @override
+  Size get contentSize => _lastRenderedSize != null ? _lastRenderedSize! : _constraints.biggest;
+
+  @override
+  BaseWindowController get parent => _parent;
+
+  @override
+  void setConstraints(BoxConstraints constraints) {
+    _constraints = constraints;
+    notifyListeners();
+  }
+
+  @override
+  void updatePosition({Rect? anchorRect, WindowPositioner? positioner}) {
+    _anchorRect = anchorRect ?? _anchorRect;
+    _positioner = positioner ?? _positioner;
+  }
+
+  @override
+  bool get isDestroyed => _destroyed;
+  bool _destroyed = false;
+
+  @override
+  void destroy() {
+    _destroyed = true;
+    _delegate.onWindowDestroyed();
+    removeAllChildren();
+    windowingOwner.deactivateWindowController(this);
+    _removeChildFromParent(parent, this);
+  }
+
+  @override
+  ui.Offset get offsetFromParent => Offset.zero;
+}
+
+class _TestSatelliteWindowController extends SatelliteWindowController
+    with _ChildWindowHierarchyMixin {
+  _TestSatelliteWindowController({
+    required this._delegate,
+    required TestPlatformDispatcher platformDispatcher,
+    required this.windowingOwner,
+    required BaseWindowController parent,
+    this._anchorRect,
+    required this._positioner,
+    Size? size,
+    BoxConstraints? constraints,
+    String? title,
+  }) : _parent = parent,
+       _size = size ?? const Size(800, 600),
+       _constraints = constraints ?? BoxConstraints.loose(const Size(1920, 1080)),
+       _title = title ?? 'Test Window',
+       super.empty() {
+    _constrainToBounds();
+    rootView = _TestFlutterView(
+      controller: this,
+      platformDispatcher: platformDispatcher,
+      constraints: _constraints,
+    );
+    _addChildToParent(parent, this);
+
+    // Automatically activate the window when created.
+    activate();
+  }
+
+  final SatelliteWindowControllerDelegate _delegate;
+  BaseWindowController _parent;
+  final _TestWindowingOwner windowingOwner;
+  // ignore: unused_field
+  final ui.Rect? _anchorRect;
+  // ignore: unused_field
+  final WindowPositioner _positioner;
+  Size _size;
+  BoxConstraints _constraints;
+  String _title;
+
+  @override
+  Size get contentSize => _size;
+
+  @override
+  BaseWindowController get parent => _parent;
+
+  @override
+  String get title => _title;
+
+  @override
+  bool get isActivated => windowingOwner.isWindowControllerActive(this);
+
+  @override
+  void setParent(BaseWindowController parent) {
+    _removeChildFromParent(_parent, this);
+    _parent = parent;
+    _addChildToParent(parent, this);
+    notifyListeners();
+  }
+
+  @override
+  void setSize(Size size) {
+    _size = size;
+    _constrainToBounds();
+    notifyListeners();
+  }
+
+  @override
+  void setConstraints(BoxConstraints constraints) {
+    _constraints = constraints;
+    _constrainToBounds();
+    notifyListeners();
+  }
+
+  @override
+  void setTitle(String title) {
+    _title = title;
+    notifyListeners();
+  }
+
+  @override
+  void activate() {
+    final BaseWindowController activated = windowingOwner.activateWindowController(this);
+    activated.notifyListeners();
+  }
+
+  void _constrainToBounds() {
+    final double width = _constraints.constrainWidth(_size.width);
+    final double height = _constraints.constrainHeight(_size.height);
+    _size = Size(width, height);
+  }
+
+  @override
+  bool get isDestroyed => _destroyed;
+  bool _destroyed = false;
+
+  @override
+  void destroy() {
+    _destroyed = true;
+    _delegate.onWindowDestroyed();
+    removeAllChildren();
+    windowingOwner.deactivateWindowController(this);
+    _removeChildFromParent(_parent, this);
   }
 }
 
@@ -589,8 +824,7 @@ class _TestPopupWindowController extends PopupWindowController with _ChildWindow
 /// for tests.
 /// * [WindowingOwner], the base class.
 class _TestWindowingOwner extends WindowingOwner {
-  _TestWindowingOwner({required TestPlatformDispatcher platformDispatcher})
-    : _platformDispatcher = platformDispatcher;
+  _TestWindowingOwner({required this._platformDispatcher});
 
   final TestPlatformDispatcher _platformDispatcher;
   BaseWindowController? _activeWindowController;
@@ -606,8 +840,8 @@ class _TestWindowingOwner extends WindowingOwner {
   /// Returns the activated [BaseWindowController].
   BaseWindowController activateWindowController(BaseWindowController controller) {
     switch (controller) {
-      case final RegularWindowController regularController:
-        final BaseWindowController leaf = (regularController as _TestRegularWindowController)
+      case final WindowController regularController:
+        final BaseWindowController leaf = (regularController as _TestWindowController)
             .getFirstActivatableChild();
         _activeWindowController = leaf;
         return _activeWindowController!;
@@ -623,6 +857,11 @@ class _TestWindowingOwner extends WindowingOwner {
             .getFirstActivatableChild();
         _activeWindowController = leaf;
         return _activeWindowController!;
+      case final SatelliteWindowController _:
+        final BaseWindowController leaf = (controller as _TestSatelliteWindowController)
+            .getFirstActivatableChild();
+        _activeWindowController = leaf;
+        return _activeWindowController!;
     }
   }
 
@@ -632,14 +871,16 @@ class _TestWindowingOwner extends WindowingOwner {
     }
 
     switch (parent) {
-      case final RegularWindowController regularParent:
+      case final WindowController regularParent:
         regularParent.activate();
       case final DialogWindowController dialogParent:
         dialogParent.activate();
       case final TooltipWindowController _:
-        fail('TooltipWindowController cannot be a parent of DialogWindowController.');
+        fail('TooltipWindowController cannot be a parent of another window controller.');
       case final PopupWindowController popupParent:
         popupParent.activate();
+      case final SatelliteWindowController satelliteParent:
+        satelliteParent.activate();
     }
 
     return true;
@@ -660,7 +901,7 @@ class _TestWindowingOwner extends WindowingOwner {
     }
 
     switch (controller) {
-      case final RegularWindowController _:
+      case final WindowController _:
         _activeWindowController = null;
       case final DialogWindowController dialogController:
         if (!_tryActivateParent(dialogController.parent)) {
@@ -675,6 +916,10 @@ class _TestWindowingOwner extends WindowingOwner {
         if (!_tryActivateParent(popupController.parent)) {
           _activeWindowController = null;
         }
+      case final SatelliteWindowController satelliteController:
+        if (!_tryActivateParent(satelliteController.parent)) {
+          _activeWindowController = null;
+        }
     }
   }
 
@@ -685,18 +930,19 @@ class _TestWindowingOwner extends WindowingOwner {
 
   @internal
   @override
-  RegularWindowController createRegularWindowController({
-    required RegularWindowControllerDelegate delegate,
-    Size? preferredSize,
-    BoxConstraints? preferredConstraints,
+  WindowController createWindowController({
+    required WindowControllerDelegate delegate,
+    Size? size,
+    BoxConstraints? constraints,
+    required bool resizable,
     String? title,
   }) {
-    return _TestRegularWindowController(
+    return _TestWindowController(
       delegate: delegate,
       platformDispatcher: _platformDispatcher,
       windowingOwner: this,
-      preferredSize: preferredSize,
-      preferredConstraints: preferredConstraints,
+      size: size,
+      constraints: constraints,
       title: title,
     );
   }
@@ -705,8 +951,9 @@ class _TestWindowingOwner extends WindowingOwner {
   @override
   DialogWindowController createDialogWindowController({
     required DialogWindowControllerDelegate delegate,
-    Size? preferredSize,
-    BoxConstraints? preferredConstraints,
+    Size? size,
+    BoxConstraints? constraints,
+    required bool resizable,
     BaseWindowController? parent,
     String? title,
   }) {
@@ -715,8 +962,8 @@ class _TestWindowingOwner extends WindowingOwner {
       platformDispatcher: _platformDispatcher,
       windowingOwner: this,
       parent: parent,
-      preferredSize: preferredSize,
-      preferredConstraints: preferredConstraints,
+      size: size,
+      constraints: constraints,
       title: title,
     );
   }
@@ -724,19 +971,26 @@ class _TestWindowingOwner extends WindowingOwner {
   @override
   TooltipWindowController createTooltipWindowController({
     required TooltipWindowControllerDelegate delegate,
-    required BoxConstraints preferredConstraints,
-    required ui.Rect anchorRect,
+    required BoxConstraints constraints,
+    required Rect anchorRect,
     required WindowPositioner positioner,
     required BaseWindowController parent,
   }) {
-    // TODO(mattkae): implement createTooltipWindowController
-    throw UnimplementedError();
+    return _TestTooltipWindowController(
+      delegate: delegate,
+      platformDispatcher: _platformDispatcher,
+      windowingOwner: this,
+      constraints: constraints,
+      anchorRect: anchorRect,
+      positioner: positioner,
+      parent: parent,
+    );
   }
 
   @override
   PopupWindowController createPopupWindowController({
     required PopupWindowControllerDelegate delegate,
-    required BoxConstraints preferredConstraints,
+    required BoxConstraints constraints,
     required ui.Rect anchorRect,
     required WindowPositioner positioner,
     required BaseWindowController parent,
@@ -745,10 +999,35 @@ class _TestWindowingOwner extends WindowingOwner {
       delegate: delegate,
       platformDispatcher: _platformDispatcher,
       windowingOwner: this,
-      preferredConstraints: preferredConstraints,
+      constraints: constraints,
       anchorRect: anchorRect,
       positioner: positioner,
       parent: parent,
+    );
+  }
+
+  @internal
+  @override
+  SatelliteWindowController createSatelliteWindowController({
+    required SatelliteWindowControllerDelegate delegate,
+    required BaseWindowController parent,
+    required WindowPositioner initialPositioner,
+    Rect? initialAnchorRect,
+    Size? size,
+    BoxConstraints? constraints,
+    required bool resizable,
+    String? title,
+  }) {
+    return _TestSatelliteWindowController(
+      delegate: delegate,
+      platformDispatcher: _platformDispatcher,
+      windowingOwner: this,
+      parent: parent,
+      anchorRect: initialAnchorRect,
+      positioner: initialPositioner,
+      size: size,
+      constraints: constraints,
+      title: title,
     );
   }
 }
@@ -871,8 +1150,7 @@ abstract class TestWidgetsFlutterBinding extends BindingBase
     if (buildOwner == null) {
       return;
     }
-    buildOwner!.focusManager
-        .listenToApplicationLifecycleChangesIfSupported(); // ignore: invalid_use_of_visible_for_testing_member
+    buildOwner!.focusManager.listenToApplicationLifecycleChangesIfSupported(); // ignore: invalid_use_of_visible_for_testing_member
   }
 
   @override
@@ -1388,7 +1666,7 @@ abstract class TestWidgetsFlutterBinding extends BindingBase
     return announcements;
   }
 
-  static const TextStyle _messageStyle = TextStyle(color: Color(0xFF917FFF), fontSize: 40.0);
+  static const TextStyle _messageStyle = TextStyle(color: Color(0xFF8F7FFF), fontSize: 40.0);
 
   static const Widget _preTestMessage = Center(
     child: Text('Test starting...', style: _messageStyle, textDirection: TextDirection.ltr),
@@ -1410,8 +1688,15 @@ abstract class TestWidgetsFlutterBinding extends BindingBase
   /// Called by the [testWidgets] and [benchmarkWidgets] functions to
   /// run a test.
   ///
-  /// The `invariantTester` argument is called after the `testBody`'s [Future]
-  /// completes. If it throws, then the test is marked as failed.
+  /// The `invariantTester` argument is called inside this method immediately
+  /// after the `testBody` completes and the widget tree is unmounted (for
+  /// example, to verify that tickers and semantics handles were disposed).
+  ///
+  /// This should not be confused with framework-level invariant checks (such as
+  /// verifying that debug flags were reset and pending timers disposed) and
+  /// binding state cleanups, which are performed in [postTest] after the
+  /// [Future] returned by this method completes and after any per-test
+  /// `addTearDown` callbacks have executed.
   ///
   /// The `description` is used by the [LiveTestWidgetsFlutterBinding] to
   /// show a label on the screen during the test. The description comes from
@@ -1432,6 +1717,7 @@ abstract class TestWidgetsFlutterBinding extends BindingBase
   }
 
   Zone? _parentZone;
+  Zone? _testZone;
 
   VoidCallback _createTestCompletionHandler(String testDescription, Completer<void> completer) {
     return () {
@@ -1439,8 +1725,7 @@ abstract class TestWidgetsFlutterBinding extends BindingBase
       // our main future completing.
       assert(Zone.current == _parentZone);
       if (_pendingExceptionDetails != null) {
-        debugPrint =
-            debugPrintOverride; // just in case the test overrides it -- otherwise we won't see the error!
+        debugPrint = debugPrintOverride; // just in case the test overrides it -- otherwise we won't see the error!
         reportTestException(_pendingExceptionDetails!, testDescription);
         _pendingExceptionDetails = null;
       }
@@ -1470,6 +1755,7 @@ abstract class TestWidgetsFlutterBinding extends BindingBase
       _announcements.add(
         CapturedAccessibilityAnnouncement._(
           data['message'].toString(),
+          data['viewId']! as int,
           TextDirection.values[data['textDirection']! as int],
           Assertiveness.values[(data['assertiveness'] ?? 0) as int],
         ),
@@ -1497,13 +1783,13 @@ abstract class TestWidgetsFlutterBinding extends BindingBase
           );
     }
 
+    _currentTestDescription = description;
     _oldExceptionHandler = FlutterError.onError;
     _oldStackTraceDemangler = FlutterError.demangleStackTrace;
     var exceptionCount = 0; // number of un-taken exceptions
     FlutterError.onError = (FlutterErrorDetails details) {
       if (_pendingExceptionDetails != null) {
-        debugPrint =
-            debugPrintOverride; // just in case the test overrides it -- otherwise we won't see the errors!
+        debugPrint = debugPrintOverride; // just in case the test overrides it -- otherwise we won't see the errors!
         if (exceptionCount == 0) {
           exceptionCount = 2;
           FlutterError.dumpErrorToConsole(_pendingExceptionDetails!, forceReport: true);
@@ -1548,8 +1834,7 @@ abstract class TestWidgetsFlutterBinding extends BindingBase
         // However, if someone tries hard enough they could get in a state where this happens.
         // If we silently dropped these errors on the ground, nobody would ever know. So instead
         // we raise them and fail the test after it has already completed.
-        debugPrint =
-            debugPrintOverride; // just in case the test overrides it -- otherwise we won't see the error!
+        debugPrint = debugPrintOverride; // just in case the test overrides it -- otherwise we won't see the error!
         reportTestException(
           FlutterErrorDetails(
             exception: exception,
@@ -1652,6 +1937,7 @@ abstract class TestWidgetsFlutterBinding extends BindingBase
     );
     _parentZone = Zone.current;
     final Zone testZone = _parentZone!.fork(specification: errorHandlingZoneSpecification);
+    _testZone = testZone;
     testZone
         .runBinary<Future<void>, Future<void> Function(), VoidCallback>(
           _runTestBody,
@@ -1666,17 +1952,17 @@ abstract class TestWidgetsFlutterBinding extends BindingBase
     assert(inTest);
     // So that we can assert that it remains the same after the test finishes.
     _beforeTestCheckIntrinsicSizes = debugCheckIntrinsicSizes;
+    _beforeTestAutoUpdateGoldens = autoUpdateGoldenFiles && !isBrowser;
+    _beforeTestReportTestException = reportTestException;
+    _beforeTestErrorWidgetBuilder = ErrorWidget.builder;
+    _beforeTestShouldPropagateDevicePointerEvents = shouldPropagateDevicePointerEvents;
+    _shouldVerifyInvariants = false;
 
     runApp(Container(key: UniqueKey(), child: _preTestMessage)); // Reset the tree to a known state.
     await pump();
     // Pretend that the first frame produced in the test body is the first frame
     // sent to the engine.
     resetFirstFrameSent();
-
-    final bool autoUpdateGoldensBeforeTest = autoUpdateGoldenFiles && !isBrowser;
-    final TestExceptionReporter reportTestExceptionBeforeTest = reportTestException;
-    final ErrorWidgetBuilder errorWidgetBuilderBeforeTest = ErrorWidget.builder;
-    final bool shouldPropagateDevicePointerEventsBeforeTest = shouldPropagateDevicePointerEvents;
 
     // run the test
     await testBody();
@@ -1696,19 +1982,60 @@ abstract class TestWidgetsFlutterBinding extends BindingBase
         _testTextInput.unregister();
       }
       invariantTester();
-      _verifyAutoUpdateGoldensUnset(autoUpdateGoldensBeforeTest && !isBrowser);
-      _verifyReportTestExceptionUnset(reportTestExceptionBeforeTest);
-      _verifyErrorWidgetBuilderUnset(errorWidgetBuilderBeforeTest);
-      _verifyShouldPropagateDevicePointerEventsUnset(shouldPropagateDevicePointerEventsBeforeTest);
-      _verifyInvariants();
+      _verifyPostPumpInvariants();
+      _shouldVerifyInvariants = true;
     }
 
     assert(inTest);
     asyncBarrier(); // When using AutomatedTestWidgetsFlutterBinding, this flushes the microtasks.
   }
 
+  // The description of the currently running test, saved in [_runTest] so that
+  // [postTest] can include it when reporting invariant failures.
+  String _currentTestDescription = '';
+  bool _beforeTestAutoUpdateGoldens = false;
+  late TestExceptionReporter _beforeTestReportTestException;
+  late ErrorWidgetBuilder _beforeTestErrorWidgetBuilder;
+  bool _beforeTestShouldPropagateDevicePointerEvents = false;
   late bool _beforeTestCheckIntrinsicSizes;
 
+  // Whether post-test invariant verifications should run in [postTest].
+  //
+  // Set to true only if the test body completed without exceptions and the
+  // widget tree was unmounted. If the test encountered an exception, invariant
+  // checks are skipped to avoid spurious errors (e.g., active animations or
+  // unreset debug flags from aborted tests) from obscuring the real failure.
+  bool _shouldVerifyInvariants = false;
+
+  /// Verifies invariants that must hold immediately after the widget tree is
+  /// unmounted and pumped at the end of the test body, before teardowns run.
+  ///
+  /// This is an exceptional hook called inside `_runTestBody` right after
+  /// the widget tree is replaced with `_postTestMessage` and pumped. Almost all
+  /// invariant checks belong in `_verifyInvariants` instead of here.
+  ///
+  /// Use this method only for rare, specialized checks that strictly depend on
+  /// the immediate synchronous state of the test zone right after the final
+  /// pump (such as asserting that no unflushed microtasks remain in `FakeAsync`).
+  /// Checks placed here cannot be reset or cleaned up by user `addTearDown`
+  /// callbacks.
+  void _verifyPostPumpInvariants() {}
+
+  /// Verifies framework-level invariants after the test body and all user
+  /// `addTearDown` callbacks have finished executing.
+  ///
+  /// This method is called in [postTest] and is the default place for invariant
+  /// verifications. The vast majority of invariants belong here, including
+  /// persistent framework state, global debug flags (such as
+  /// [debugDefaultTargetPlatformOverride] or [timeDilation]), and resources
+  /// (such as pending [Timer]s or active animations). Running these checks in
+  /// [postTest] allows tests to cleanly reset state using `addTearDown`.
+  ///
+  /// See also:
+  ///
+  ///  * `_verifyPostPumpInvariants`, which is used in rare cases where an
+  ///    invariant strictly requires the immediate synchronous state following
+  ///    widget disposal (such as `FakeAsync.microtaskCount` being zero).
   void _verifyInvariants() {
     assert(
       debugAssertNoTransientCallbacks(
@@ -1828,13 +2155,88 @@ abstract class TestWidgetsFlutterBinding extends BindingBase
     }());
   }
 
+  /// Replaces the root layers of all managed [renderViews] with new, unused
+  /// layers.
+  ///
+  /// This method is typically used in a test's [addTearDown] to ensure that
+  /// resources associated with the root transform layer are properly disposed
+  /// of between tests. It is useful for tests that modify the view
+  /// configuration (for example, by calling [setSurfaceSize] or changing
+  /// [ViewConfiguration]). Such tests might cause the root layer to not be
+  /// automatically disposed before the leak check, triggering false negatives.
+  ///
+  /// This method also resets view configuration to its default value.
+  ///
+  /// See also:
+  ///
+  ///  * [setSurfaceSize], which often necessitates calling this method during
+  ///    tear down.
+  Future<void> resetLayers() async {
+    await setSurfaceSize(null);
+    for (final RenderView renderView in renderViews) {
+      // To reliably trigger [RenderView.replaceRootLayer], we assign a new
+      // device pixel ratio that differs from the current one.
+      renderView.configuration = ViewConfiguration(
+        devicePixelRatio: renderView.flutterView.devicePixelRatio + 1.0,
+      );
+      // Reset the device pixel ratio (and other view configurations) to their
+      // default values.
+      renderView.configuration = createViewConfigurationFor(renderView);
+    }
+  }
+
   /// Called by the [testWidgets] function after a test is executed.
+  ///
+  /// Subclasses that override this method must call `super.postTest()` and must
+  /// not throw exceptions. This method will not throw errors; any invariant
+  /// failures detected during verification are reported via
+  /// [reportTestException].
+  @mustCallSuper
   void postTest() {
     assert(inTest);
+    FlutterErrorDetails? invariantError;
+    if (_shouldVerifyInvariants) {
+      _shouldVerifyInvariants = false;
+      try {
+        _verifyAutoUpdateGoldensUnset(_beforeTestAutoUpdateGoldens && !isBrowser);
+        _verifyReportTestExceptionUnset(_beforeTestReportTestException);
+        _verifyErrorWidgetBuilderUnset(_beforeTestErrorWidgetBuilder);
+        _verifyShouldPropagateDevicePointerEventsUnset(
+          _beforeTestShouldPropagateDevicePointerEvents,
+        );
+        _verifyInvariants();
+      } catch (error, stack) {
+        invariantError = FlutterErrorDetails(
+          exception: error,
+          stack: stack,
+          context: ErrorDescription('running invariant verifications after a test'),
+          library: 'Flutter test framework',
+        );
+      }
+      // Some invariant checks (such as debugAssertNoTransientCallbacks and the
+      // _verify*Unset helpers above) report failures through
+      // FlutterError.reportError instead of throwing. During the test,
+      // FlutterError.onError stores them in _pendingExceptionDetails, which is
+      // normally reported by the test completion handler. That handler has
+      // already run by the time postTest is called, so these errors must be
+      // picked up here or they would be silently dropped.
+      final FlutterErrorDetails? reportedError = _pendingExceptionDetails;
+      if (reportedError != null) {
+        if (invariantError == null) {
+          invariantError = reportedError;
+        } else {
+          debugPrint = debugPrintOverride; // just in case the test overrides it -- otherwise we won't see the error!
+          FlutterError.dumpErrorToConsole(reportedError, forceReport: true);
+        }
+      }
+    }
+    final String testDescription = _currentTestDescription;
+    _currentTestDescription = '';
     FlutterError.onError = _oldExceptionHandler;
     FlutterError.demangleStackTrace = _oldStackTraceDemangler;
     _pendingExceptionDetails = null;
     _parentZone = null;
+    _testZone = null;
     buildOwner!.focusManager.dispose();
 
     if (TestDefaultBinaryMessengerBinding.instance.defaultBinaryMessenger.checkMockMessageHandler(
@@ -1865,6 +2267,13 @@ abstract class TestWidgetsFlutterBinding extends BindingBase
     assert(ServicesBinding.instance == WidgetsBinding.instance);
     // ignore: invalid_use_of_visible_for_testing_member
     ServicesBinding.instance.resetInternalState();
+
+    platformDispatcher.resetInternalState();
+
+    if (invariantError != null) {
+      debugPrint = debugPrintOverride; // just in case the test overrides it -- otherwise we won't see the error!
+      reportTestException(invariantError, testDescription);
+    }
   }
 }
 
@@ -2016,7 +2425,7 @@ class AutomatedTestWidgetsFlutterBinding extends TestWidgetsFlutterBinding {
               },
             ),
           );
-          result.complete(null);
+          result.complete();
         });
       } catch (exception, stack) {
         FlutterError.reportError(
@@ -2030,7 +2439,7 @@ class AutomatedTestWidgetsFlutterBinding extends TestWidgetsFlutterBinding {
             },
           ),
         );
-        result.complete(null);
+        result.complete();
       }
       result.future.whenComplete(() {
         _pendingAsyncTasks!.complete();
@@ -2220,6 +2629,12 @@ class AutomatedTestWidgetsFlutterBinding extends TestWidgetsFlutterBinding {
   }
 
   @override
+  void _verifyPostPumpInvariants() {
+    super._verifyPostPumpInvariants();
+    assert(_currentFakeAsync!.microtaskCount == 0); // Shouldn't be possible.
+  }
+
+  @override
   void _verifyInvariants() {
     super._verifyInvariants();
 
@@ -2240,7 +2655,6 @@ class AutomatedTestWidgetsFlutterBinding extends TestWidgetsFlutterBinding {
       timersPending = true;
     }
     assert(!timersPending, 'A Timer is still pending even after the widget tree was disposed.');
-    assert(_currentFakeAsync!.microtaskCount == 0); // Shouldn't be possible.
   }
 
   @override
@@ -2486,6 +2900,14 @@ class LiveTestWidgetsFlutterBinding extends TestWidgetsFlutterBinding {
 
   @override
   void handleBeginFrame(Duration? rawTimeStamp) {
+    if (_testZone != null) {
+      _testZone!.runUnary<void, Duration?>(_handleBeginFrame, rawTimeStamp);
+    } else {
+      _handleBeginFrame(rawTimeStamp);
+    }
+  }
+
+  void _handleBeginFrame(Duration? rawTimeStamp) {
     if (_drawFrame != _HandleDrawFrame.reset) {
       throw StateError('handleBeginFrame() called before previous handleDrawFrame()');
     }
@@ -2504,6 +2926,14 @@ class LiveTestWidgetsFlutterBinding extends TestWidgetsFlutterBinding {
 
   @override
   void handleDrawFrame() {
+    if (_testZone != null) {
+      _testZone!.run<void>(_handleDrawFrame);
+    } else {
+      _handleDrawFrame();
+    }
+  }
+
+  void _handleDrawFrame() {
     if (_drawFrame == _HandleDrawFrame.reset) {
       throw StateError('handleDrawFrame() called without paired handleBeginFrame()');
     }
@@ -2621,6 +3051,14 @@ class LiveTestWidgetsFlutterBinding extends TestWidgetsFlutterBinding {
   /// forwarded to [deviceEventDispatcher].
   @override
   void handlePointerEvent(PointerEvent event) {
+    if (_testZone != null) {
+      _testZone!.runUnary<void, PointerEvent>(_handlePointerEvent, event);
+    } else {
+      _handlePointerEvent(event);
+    }
+  }
+
+  void _handlePointerEvent(PointerEvent event) {
     switch (pointerEventSource) {
       case TestBindingEventSource.test:
         RenderView? target;

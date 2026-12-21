@@ -4,13 +4,28 @@
 
 import 'package:flutter/cupertino.dart';
 import 'package:flutter/foundation.dart';
-import 'package:flutter/material.dart';
 import 'package:flutter/rendering.dart';
 import 'package:flutter/services.dart';
 import 'package:flutter_test/flutter_test.dart';
 
-import '../rendering/rendering_tester.dart';
 import '../widgets/semantics_tester.dart';
+
+/// A [CustomPainter] that calls a callback when it paints.
+class TestCallbackPainter extends CustomPainter {
+  /// Creates a [TestCallbackPainter] that calls [onPaint] when it paints.
+  const TestCallbackPainter({required this.onPaint});
+
+  /// The callback called when the painter paints.
+  final VoidCallback onPaint;
+
+  @override
+  void paint(Canvas canvas, Size size) {
+    onPaint();
+  }
+
+  @override
+  bool shouldRepaint(covariant TestCallbackPainter oldDelegate) => true;
+}
 
 class SpyFixedExtentScrollController extends FixedExtentScrollController {
   /// Override for test visibility only.
@@ -24,9 +39,8 @@ void main() {
       CupertinoApp(
         home: Align(
           alignment: Alignment.topLeft,
-          child: SizedBox(
-            height: 300.0,
-            width: 300.0,
+          child: SizedBox.square(
+            dimension: 300.0,
             child: CupertinoPicker(
               itemExtent: 50.0,
               onSelectedItemChanged: (_) {},
@@ -60,9 +74,8 @@ void main() {
 
     await tester.pumpWidget(
       CupertinoApp(
-        home: SizedBox(
-          height: 300.0,
-          width: 300.0,
+        home: SizedBox.square(
+          dimension: 300.0,
           child: CupertinoPicker(
             itemExtent: 50.0,
             onSelectedItemChanged: (_) {},
@@ -111,9 +124,8 @@ void main() {
 
     await tester.pumpWidget(
       CupertinoApp(
-        home: SizedBox(
-          height: 300.0,
-          width: 300.0,
+        home: SizedBox.square(
+          dimension: 300.0,
           child: CupertinoPicker(
             scrollController: controller,
             itemExtent: 50.0,
@@ -202,9 +214,8 @@ void main() {
           textDirection: TextDirection.ltr,
           child: Align(
             alignment: Alignment.topLeft,
-            child: SizedBox(
-              height: 300.0,
-              width: 300.0,
+            child: SizedBox.square(
+              dimension: 300.0,
               child: CupertinoPicker(
                 scrollController: controller,
                 itemExtent: 50.0,
@@ -237,9 +248,8 @@ void main() {
         theme: const CupertinoThemeData(brightness: Brightness.light),
         home: Align(
           alignment: Alignment.topLeft,
-          child: SizedBox(
-            height: 300.0,
-            width: 300.0,
+          child: SizedBox.square(
+            dimension: 300.0,
             child: CupertinoPicker(
               backgroundColor: const CupertinoDynamicColor.withBrightness(
                 color: Color(
@@ -267,9 +277,8 @@ void main() {
         theme: const CupertinoThemeData(brightness: Brightness.dark),
         home: Align(
           alignment: Alignment.topLeft,
-          child: SizedBox(
-            height: 300.0,
-            width: 300.0,
+          child: SizedBox.square(
+            dimension: 300.0,
             child: CupertinoPicker(
               backgroundColor: const CupertinoDynamicColor.withBrightness(
                 color: Color(0xFF123456),
@@ -297,9 +306,8 @@ void main() {
         theme: const CupertinoThemeData(brightness: Brightness.light),
         home: Align(
           alignment: Alignment.topLeft,
-          child: SizedBox(
-            height: 300.0,
-            width: 300.0,
+          child: SizedBox.square(
+            dimension: 300.0,
             child: CupertinoPicker(
               itemExtent: 15.0,
               onSelectedItemChanged: (int i) {},
@@ -322,9 +330,8 @@ void main() {
         theme: const CupertinoThemeData(brightness: Brightness.light),
         home: Align(
           alignment: Alignment.topLeft,
-          child: SizedBox(
-            height: 300.0,
-            width: 300.0,
+          child: SizedBox.square(
+            dimension: 300.0,
             child: CupertinoPicker(
               itemExtent: 15.0,
               onSelectedItemChanged: (int i) {},
@@ -466,51 +473,49 @@ void main() {
       expect(selectedItems, <int>[2, 1]);
     });
 
-    testWidgets(
-      'does not trigger haptics or sounds when scrolling by tapping on the item',
-      (WidgetTester tester) async {
-        final selectedItems = <int>[];
-        final systemCalls = <MethodCall>[];
+    testWidgets('does not trigger haptics or sounds when scrolling by tapping on the item', (
+      WidgetTester tester,
+    ) async {
+      final selectedItems = <int>[];
+      final systemCalls = <MethodCall>[];
 
-        tester.binding.defaultBinaryMessenger.setMockMethodCallHandler(SystemChannels.platform, (
-          MethodCall methodCall,
-        ) async {
-          systemCalls.add(methodCall);
-          return null;
-        });
+      tester.binding.defaultBinaryMessenger.setMockMethodCallHandler(SystemChannels.platform, (
+        MethodCall methodCall,
+      ) async {
+        systemCalls.add(methodCall);
+        return null;
+      });
 
-        await tester.pumpWidget(
-          Directionality(
-            textDirection: TextDirection.ltr,
-            child: CupertinoPicker(
-              itemExtent: 100.0,
-              onSelectedItemChanged: (int index) {
-                selectedItems.add(index);
-              },
-              children: List<Widget>.generate(100, (int index) {
-                return Center(
-                  child: SizedBox(width: 400.0, height: 100.0, child: Text(index.toString())),
-                );
-              }),
-            ),
+      await tester.pumpWidget(
+        Directionality(
+          textDirection: TextDirection.ltr,
+          child: CupertinoPicker(
+            itemExtent: 100.0,
+            onSelectedItemChanged: (int index) {
+              selectedItems.add(index);
+            },
+            children: List<Widget>.generate(100, (int index) {
+              return Center(
+                child: SizedBox(width: 400.0, height: 100.0, child: Text(index.toString())),
+              );
+            }),
           ),
-        );
+        ),
+      );
 
-        await tester.tap(find.text('2'), warnIfMissed: false); // has an IgnorePointer
-        await tester.pumpAndSettle(const Duration(milliseconds: 10));
+      await tester.tap(find.text('2'), warnIfMissed: false); // has an IgnorePointer
+      await tester.pumpAndSettle(const Duration(milliseconds: 10));
 
-        // Expect that the item changed, but haptics were not triggered.
-        expect(selectedItems, <int>[1, 2]);
-        expect(systemCalls, isEmpty);
+      // Expect that the item changed, but haptics were not triggered.
+      expect(selectedItems, <int>[1, 2]);
+      expect(systemCalls, isEmpty);
 
-        await tester.drag(find.text('2'), const Offset(0.0, -30.0), warnIfMissed: false);
-        await tester.pumpAndSettle(const Duration(milliseconds: 10));
-        // Expect that moving within the item does not trigger haptics after animating scroll.
-        expect(selectedItems, <int>[1, 2]);
-        expect(systemCalls, isEmpty);
-      },
-      variant: TargetPlatformVariant.only(TargetPlatform.iOS),
-    );
+      await tester.drag(find.text('2'), const Offset(0.0, -30.0), warnIfMissed: false);
+      await tester.pumpAndSettle(const Duration(milliseconds: 10));
+      // Expect that moving within the item does not trigger haptics after animating scroll.
+      expect(selectedItems, <int>[1, 2]);
+      expect(systemCalls, isEmpty);
+    }, variant: TargetPlatformVariant.only(TargetPlatform.iOS));
 
     testWidgets(
       'do not trigger haptic or sounds on non-iOS devices',
@@ -697,17 +702,14 @@ void main() {
     );
   });
 
-  // TODO(justinmc): Don't test Material interactions in Cupertino tests.
-  // https://github.com/flutter/flutter/issues/177028
-  testWidgets('Picker adapts to MaterialApp dark mode', (WidgetTester tester) async {
+  testWidgets('Picker adapts to CupertinoApp dark mode', (WidgetTester tester) async {
     Widget buildCupertinoPicker(Brightness brightness) {
-      return MaterialApp(
-        theme: ThemeData(brightness: brightness),
+      return CupertinoApp(
+        theme: CupertinoThemeData(brightness: brightness),
         home: Align(
           alignment: Alignment.topLeft,
-          child: SizedBox(
-            height: 300.0,
-            width: 300.0,
+          child: SizedBox.square(
+            dimension: 300.0,
             child: CupertinoPicker(
               itemExtent: 50.0,
               onSelectedItemChanged: (_) {},
@@ -723,14 +725,20 @@ void main() {
     // CupertinoPicker with light theme.
     await tester.pumpWidget(buildCupertinoPicker(Brightness.light));
     RenderParagraph paragraph = tester.renderObject(find.text('1'));
-    expect(paragraph.text.style!.color, CupertinoColors.label);
+    final Color expectedLight = CupertinoColors.label.resolveFrom(
+      tester.element(find.byType(CupertinoPicker)),
+    );
+    expect(paragraph.text.style!.color, expectedLight);
     // Text style should not return unresolved color.
     expect(paragraph.text.style!.color.toString().contains('UNRESOLVED'), isFalse);
 
     // CupertinoPicker with dark theme.
     await tester.pumpWidget(buildCupertinoPicker(Brightness.dark));
     paragraph = tester.renderObject(find.text('1'));
-    expect(paragraph.text.style!.color, CupertinoColors.label);
+    final Color expectedDark = CupertinoColors.label.resolveFrom(
+      tester.element(find.byType(CupertinoPicker)),
+    );
+    expect(paragraph.text.style!.color, expectedDark);
     // Text style should not return unresolved color.
     expect(paragraph.text.style!.color.toString().contains('UNRESOLVED'), isFalse);
   });
@@ -821,9 +829,8 @@ void main() {
                         onTap: () {
                           tappedChildren.add(index);
                         },
-                        child: SizedBox(
-                          width: 55,
-                          height: 55,
+                        child: SizedBox.square(
+                          dimension: 55,
                           child: CustomPaint(
                             painter: TestCallbackPainter(
                               onPaint: () {

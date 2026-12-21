@@ -7,6 +7,7 @@ import 'dart:async';
 import 'package:file/file.dart';
 import 'package:file/memory.dart';
 import 'package:file_testing/file_testing.dart';
+import 'package:flutter_tools/src/artifacts.dart';
 import 'package:flutter_tools/src/base/dds.dart';
 import 'package:flutter_tools/src/base/io.dart';
 import 'package:flutter_tools/src/base/logger.dart';
@@ -51,6 +52,15 @@ final listViews = FakeVmServiceRequest(
   method: kListViewsMethod,
   jsonResponse: <String, Object>{
     'views': <Object>[fakeFlutterView.toJson()],
+  },
+);
+
+final fakeFlutterViewWithoutIsolate = FlutterView(id: 'a', uiIsolate: null);
+
+final listViewsWithoutIsolate = FakeVmServiceRequest(
+  method: kListViewsMethod,
+  jsonResponse: <String, Object>{
+    'views': <Object>[fakeFlutterViewWithoutIsolate.toJson()],
   },
 );
 
@@ -414,6 +424,87 @@ void main() {
       await terminalHandler.processTerminalInput('f');
     });
 
+    testWithoutContext('debugDump* with null vmService does not crash', () async {
+      final TerminalHandler terminalHandler = setUpTerminalHandler(
+        <FakeVmServiceRequest>[],
+        nullVmService: true,
+      );
+      expect(await terminalHandler.residentRunner.debugDumpApp(), isFalse);
+      expect(await terminalHandler.residentRunner.debugDumpRenderTree(), isFalse);
+      expect(await terminalHandler.residentRunner.debugDumpLayerTree(), isFalse);
+      expect(await terminalHandler.residentRunner.debugDumpFocusTree(), isFalse);
+      expect(
+        await terminalHandler.residentRunner.debugDumpSemanticsTreeInTraversalOrder(),
+        isFalse,
+      );
+      expect(
+        await terminalHandler.residentRunner.debugDumpSemanticsTreeInInverseHitTestOrder(),
+        isFalse,
+      );
+    });
+
+    testWithoutContext('debugDump* with null uiIsolate does not crash', () async {
+      final TerminalHandler terminalHandler = setUpTerminalHandler(<FakeVmServiceRequest>[
+        for (var i = 0; i < 6; i++) listViewsWithoutIsolate,
+      ]);
+      expect(await terminalHandler.residentRunner.debugDumpApp(), isFalse);
+      expect(await terminalHandler.residentRunner.debugDumpRenderTree(), isFalse);
+      expect(await terminalHandler.residentRunner.debugDumpLayerTree(), isFalse);
+      expect(await terminalHandler.residentRunner.debugDumpFocusTree(), isFalse);
+      expect(
+        await terminalHandler.residentRunner.debugDumpSemanticsTreeInTraversalOrder(),
+        isFalse,
+      );
+      expect(
+        await terminalHandler.residentRunner.debugDumpSemanticsTreeInInverseHitTestOrder(),
+        isFalse,
+      );
+    });
+
+    testWithoutContext(
+      'debugDump* in profile mode dumps supported trees and skips debug-only trees',
+      () async {
+        final TerminalHandler terminalHandler = setUpTerminalHandler(<FakeVmServiceRequest>[
+          listViews,
+          const FakeVmServiceRequest(
+            method: 'ext.flutter.debugDumpApp',
+            args: <String, Object>{'isolateId': '1'},
+            jsonResponse: <String, Object>{'data': 'WIDGET DATA'},
+          ),
+          listViews,
+          const FakeVmServiceRequest(
+            method: 'ext.flutter.debugDumpRenderTree',
+            args: <String, Object>{'isolateId': '1'},
+            jsonResponse: <String, Object>{'data': 'RENDER DATA'},
+          ),
+          listViews,
+          const FakeVmServiceRequest(
+            method: 'ext.flutter.debugDumpSemanticsTreeInTraversalOrder',
+            args: <String, Object>{'isolateId': '1'},
+            jsonResponse: <String, Object>{'data': 'SEMANTICS DATA 1'},
+          ),
+          listViews,
+          const FakeVmServiceRequest(
+            method: 'ext.flutter.debugDumpSemanticsTreeInInverseHitTestOrder',
+            args: <String, Object>{'isolateId': '1'},
+            jsonResponse: <String, Object>{'data': 'SEMANTICS DATA 2'},
+          ),
+        ], buildMode: BuildMode.profile);
+        expect(await terminalHandler.residentRunner.debugDumpApp(), isTrue);
+        expect(await terminalHandler.residentRunner.debugDumpRenderTree(), isTrue);
+        expect(
+          await terminalHandler.residentRunner.debugDumpSemanticsTreeInTraversalOrder(),
+          isTrue,
+        );
+        expect(
+          await terminalHandler.residentRunner.debugDumpSemanticsTreeInInverseHitTestOrder(),
+          isTrue,
+        );
+        expect(await terminalHandler.residentRunner.debugDumpLayerTree(), isFalse);
+        expect(await terminalHandler.residentRunner.debugDumpFocusTree(), isFalse);
+      },
+    );
+
     testWithoutContext('o,O - debugTogglePlatform', () async {
       final TerminalHandler terminalHandler = setUpTerminalHandler(<FakeVmServiceRequest>[
         // Request 1.
@@ -493,6 +584,22 @@ void main() {
       );
       await terminalHandler.processTerminalInput('o');
       await terminalHandler.processTerminalInput('O');
+    });
+
+    testWithoutContext('o,O - debugTogglePlatform with null vmService does not crash', () async {
+      for (final key in <String>['o', 'O']) {
+        final TerminalHandler terminalHandler = setUpTerminalHandler(
+          <FakeVmServiceRequest>[],
+          nullVmService: true,
+        );
+        await terminalHandler.processTerminalInput(key);
+
+        expect(
+          terminalHandler.logger.statusText,
+          contains('Platform toggle is not supported for this device.'),
+          reason: 'Expected message when pressing "$key"',
+        );
+      }
     });
 
     testWithoutContext('p - debugToggleDebugPaintSizeEnabled', () async {
@@ -863,6 +970,25 @@ void main() {
       expect(runner.calledRestart, false);
     });
 
+    testWithoutContext(
+      'r - reloadIsRestart when canHotReload is false (web --no-hot case)',
+      () async {
+        final TerminalHandler terminalHandler = setUpTerminalHandler(
+          <FakeVmServiceRequest>[],
+          supportsHotReload: false,
+        );
+        final runner = terminalHandler.residentRunner as FakeResidentRunner;
+        runner.reloadIsRestart = true;
+
+        await terminalHandler.processTerminalInput('r');
+
+        // When reloadIsRestart is true, 'r' should still trigger a restart
+        // even though canHotReload is false
+        expect(runner.calledReload, false);
+        expect(runner.calledRestart, true);
+      },
+    );
+
     testWithoutContext('R - hotRestart', () async {
       final TerminalHandler terminalHandler = setUpTerminalHandler(<FakeVmServiceRequest>[]);
       final runner = terminalHandler.residentRunner as FakeResidentRunner;
@@ -1147,77 +1273,68 @@ void main() {
     },
   );
 
-  testWithoutContext(
-    's, does not take a screenshot on a device that does not support screenshot or the service protocol',
-    () async {
-      final logger = BufferLogger.test();
-      final FileSystem fileSystem = MemoryFileSystem.test();
-      final TerminalHandler terminalHandler = setUpTerminalHandler(
-        <FakeVmServiceRequest>[],
-        logger: logger,
-        supportsServiceProtocol: false,
-        fileSystem: fileSystem,
-      );
+  testWithoutContext('s, does not take a screenshot on a device that does not support screenshot or the service protocol', () async {
+    final logger = BufferLogger.test();
+    final FileSystem fileSystem = MemoryFileSystem.test();
+    final TerminalHandler terminalHandler = setUpTerminalHandler(
+      <FakeVmServiceRequest>[],
+      logger: logger,
+      supportsServiceProtocol: false,
+      fileSystem: fileSystem,
+    );
 
-      await terminalHandler.processTerminalInput('s');
+    await terminalHandler.processTerminalInput('s');
 
-      expect(logger.statusText, '\n');
-      expect(fileSystem.currentDirectory.childFile('flutter_01.png'), isNot(exists));
-    },
-  );
+    expect(logger.statusText, '\n');
+    expect(fileSystem.currentDirectory.childFile('flutter_01.png'), isNot(exists));
+  });
 
-  testWithoutContext(
-    's, does not take a screenshot on a web device that does not support screenshot or the service protocol',
-    () async {
-      final logger = BufferLogger.test();
-      final FileSystem fileSystem = MemoryFileSystem.test();
-      final TerminalHandler terminalHandler = setUpTerminalHandler(
-        <FakeVmServiceRequest>[],
-        logger: logger,
-        supportsServiceProtocol: false,
-        web: true,
-        fileSystem: fileSystem,
-      );
+  testWithoutContext('s, does not take a screenshot on a web device that does not support screenshot or the service protocol', () async {
+    final logger = BufferLogger.test();
+    final FileSystem fileSystem = MemoryFileSystem.test();
+    final TerminalHandler terminalHandler = setUpTerminalHandler(
+      <FakeVmServiceRequest>[],
+      logger: logger,
+      supportsServiceProtocol: false,
+      web: true,
+      fileSystem: fileSystem,
+    );
 
-      await terminalHandler.processTerminalInput('s');
+    await terminalHandler.processTerminalInput('s');
 
-      expect(logger.statusText, '\n');
-      expect(fileSystem.currentDirectory.childFile('flutter_01.png'), isNot(exists));
-    },
-  );
+    expect(logger.statusText, '\n');
+    expect(fileSystem.currentDirectory.childFile('flutter_01.png'), isNot(exists));
+  });
 
-  testWithoutContext(
-    's, bails taking screenshot on debug device if dwds.screenshot throws RpcError, restoring banner',
-    () async {
-      final logger = BufferLogger.test();
-      final FileSystem fileSystem = MemoryFileSystem.test();
-      final TerminalHandler terminalHandler = setUpTerminalHandler(
-        <FakeVmServiceRequest>[
-          listViews,
-          FakeVmServiceRequest(
-            method: 'ext.flutter.debugAllowBanner',
-            args: <String, Object?>{'isolateId': fakeUnpausedIsolate.id, 'enabled': 'false'},
-          ),
-          FakeVmServiceRequest(
-            method: 'ext.dwds.screenshot',
-            // Failed response,
-            error: FakeRPCError(code: vm_service.RPCErrorKind.kInternalError.code),
-          ),
-          FakeVmServiceRequest(
-            method: 'ext.flutter.debugAllowBanner',
-            args: <String, Object?>{'isolateId': fakeUnpausedIsolate.id, 'enabled': 'true'},
-          ),
-        ],
-        logger: logger,
-        web: true,
-        fileSystem: fileSystem,
-      );
+  testWithoutContext('s, bails taking screenshot on debug device if dwds.screenshot throws RpcError, restoring banner', () async {
+    final logger = BufferLogger.test();
+    final FileSystem fileSystem = MemoryFileSystem.test();
+    final TerminalHandler terminalHandler = setUpTerminalHandler(
+      <FakeVmServiceRequest>[
+        listViews,
+        FakeVmServiceRequest(
+          method: 'ext.flutter.debugAllowBanner',
+          args: <String, Object?>{'isolateId': fakeUnpausedIsolate.id, 'enabled': 'false'},
+        ),
+        FakeVmServiceRequest(
+          method: 'ext.dwds.screenshot',
+          // Failed response,
+          error: FakeRPCError(code: vm_service.RPCErrorKind.kInternalError.code),
+        ),
+        FakeVmServiceRequest(
+          method: 'ext.flutter.debugAllowBanner',
+          args: <String, Object?>{'isolateId': fakeUnpausedIsolate.id, 'enabled': 'true'},
+        ),
+      ],
+      logger: logger,
+      web: true,
+      fileSystem: fileSystem,
+    );
 
-      await terminalHandler.processTerminalInput('s');
+    await terminalHandler.processTerminalInput('s');
 
-      expect(logger.errorText, contains('Error'));
-    },
-  );
+    expect(logger.errorText, contains('Error'));
+  });
 
   testWithoutContext(
     's, bails taking screenshot on debug device if debugAllowBanner during second request',
@@ -1258,6 +1375,13 @@ void main() {
     final residentRunner = FakeResidentRunner(
       FlutterDevice(
         FakeDevice(),
+        toolContext: FakeToolContext(
+          artifacts: Artifacts.test(),
+          fs: fs,
+          logger: testLogger,
+          processInfo: processInfo,
+        ),
+        targetPlatform: .unsupported,
         buildInfo: BuildInfo.debug,
         generator: FakeResidentCompiler(),
         developmentShaderCompiler: const FakeShaderCompiler(),
@@ -1532,6 +1656,9 @@ class FakeResidentRunner extends ResidentHandlers {
   bool supportsServiceProtocol = true;
 
   @override
+  bool reloadIsRestart = false; // Defaults to false, only true when web --no-hot
+
+  @override
   Future<void> cleanupAfterSignal() async {}
 
   @override
@@ -1562,6 +1689,10 @@ class FakeResidentRunner extends ResidentHandlers {
     bool pause = false,
     String? reason,
   }) async {
+    // When reloadIsRestart is true, treat a reload as a restart
+    if (reloadIsRestart && !fullRestart) {
+      fullRestart = true;
+    }
     if (fullRestart && !supportsRestart) {
       throw StateError('illegal restart');
     }
@@ -1610,6 +1741,7 @@ TerminalHandler setUpTerminalHandler(
   bool web = false,
   bool fatalReloadError = false,
   bool supportsScreenshot = false,
+  bool nullVmService = false,
   int reloadExitCode = 0,
   BuildMode buildMode = BuildMode.debug,
   Logger? logger,
@@ -1622,6 +1754,12 @@ TerminalHandler setUpTerminalHandler(
   final processInfo = ProcessInfo.test(MemoryFileSystem.test());
   final device = FlutterDevice(
     FakeDevice()..supportsScreenshot = supportsScreenshot,
+    toolContext: FakeToolContext(
+      artifacts: Artifacts.test(),
+      fs: localFileSystem,
+      logger: testLogger,
+      processInfo: processInfo,
+    ),
     buildInfo: BuildInfo(
       buildMode,
       '',
@@ -1632,7 +1770,7 @@ TerminalHandler setUpTerminalHandler(
     developmentShaderCompiler: const FakeShaderCompiler(),
     targetPlatform: web ? TargetPlatform.web_javascript : TargetPlatform.android_arm,
   );
-  device.vmService = FakeVmServiceHost(requests: requests).vmService;
+  device.vmService = nullVmService ? null : FakeVmServiceHost(requests: requests).vmService;
   final residentRunner = FakeResidentRunner(device, testLogger, localFileSystem)
     ..supportsServiceProtocol = supportsServiceProtocol
     ..supportsRestart = supportsRestart
@@ -1743,4 +1881,7 @@ class FakeShaderCompiler implements DevelopmentShaderCompiler {
   Future<DevFSContent> recompileShader(DevFSContent inputShader) {
     throw UnimplementedError();
   }
+
+  @override
+  bool areDependenciesModified(DevFSContent shaderContent) => false;
 }

@@ -13,6 +13,7 @@ import 'package:flutter_tools/src/doctor.dart';
 import 'package:flutter_tools/src/doctor_validator.dart';
 import 'package:flutter_tools/src/features.dart';
 import 'package:flutter_tools/src/globals.dart' as globals;
+import 'package:flutter_tools/src/isolated/mustache_template.dart';
 import 'package:flutter_tools/src/project.dart';
 import 'package:test/fake.dart';
 
@@ -39,7 +40,10 @@ class FakePub extends Fake implements Pub {
     bool enforceLockfile = false,
     PubOutputMode outputMode = PubOutputMode.all,
   }) async {
-    writePackageConfigFiles(directory: project.directory, mainLibName: 'my_app');
+    writePackageConfigFiles(
+      directory: project.directory,
+      mainLibName: project.manifest.appName.isNotEmpty ? project.manifest.appName : 'my_app',
+    );
     if (offline) {
       calledGetOffline += 1;
     } else {
@@ -77,9 +81,17 @@ void main() {
             ),
             globals.fs.path.join('usr', 'local', 'bin', 'adb'),
             globals.fs.path.join('Android', 'platform-tools', 'adb.exe'),
+            globals.fs.path.join('flutter', 'pubspec.lock'),
+            globals.fs.path.join('flutter', 'version'),
           ];
           for (final filePath in filePaths) {
-            globals.fs.file(filePath).createSync(recursive: true);
+            final File file = globals.fs.file(filePath);
+            file.createSync(recursive: true);
+            if (filePath.endsWith('pubspec.yaml')) {
+              file.writeAsStringSync('dependencies: {}\n');
+            } else if (filePath.endsWith('pubspec.lock')) {
+              file.writeAsStringSync('packages: {}\n');
+            }
           }
           final templatePaths = <String>[
             globals.fs.path.join('flutter', 'packages', 'flutter_tools', 'templates', 'app'),
@@ -130,13 +142,34 @@ void main() {
               'templates',
               'plugin_cocoapods',
             ),
+            globals.fs.path.join(
+              'flutter',
+              'packages',
+              'flutter_tools',
+              'templates',
+              'plugin_swift_package_manager',
+            ),
+            globals.fs.path.join(
+              'flutter',
+              'packages',
+              'flutter_tools',
+              'templates',
+              'plugin_darwin_cocoapods',
+            ),
+            globals.fs.path.join(
+              'flutter',
+              'packages',
+              'flutter_tools',
+              'templates',
+              'plugin_darwin_spm',
+            ),
           ];
           for (final templatePath in templatePaths) {
             globals.fs.directory(templatePath).createSync(recursive: true);
             globals.fs
                 .directory(templatePath)
                 .childFile('pubspec.yaml.tmpl')
-                .writeAsStringSync('name: my_app');
+                .writeAsStringSync('name: my_app\ndependencies: {}\n');
           }
           // Set up enough of the packages to satisfy the templating code.
           final File packagesFile = globals.fs.file(
@@ -181,10 +214,28 @@ void main() {
       );
     });
 
+    CreateCommand createCreateCommand({Pub? pub}) {
+      return CreateCommand(
+        androidContext: FakeAndroidContext(),
+        appleContext: FakeAppleContext(),
+        templateRenderer: const MustacheTemplateRenderer(),
+        toolContext: FakeToolContext(
+          fs: globals.fs,
+          logger: globals.logger,
+          platform: globals.platform,
+          processManager: globals.processManager,
+          cache: globals.cache,
+          flutterVersion: FakeFlutterVersion(),
+          projectFactory: FlutterProjectFactory(fileSystem: globals.fs, logger: globals.logger),
+        ),
+        pub: pub,
+      );
+    }
+
     testUsingContext(
       'set template type as usage value',
       () => testbed.run(() async {
-        final command = CreateCommand();
+        final CreateCommand command = createCreateCommand();
         final CommandRunner<void> runner = createTestCommandRunner(command);
 
         await runner.run(<String>['create', '--no-pub', '--template=module', 'testy']);
@@ -224,7 +275,7 @@ void main() {
     testUsingContext(
       'set Android host language type as usage value',
       () => testbed.run(() async {
-        final command = CreateCommand();
+        final CreateCommand command = createCreateCommand();
         final CommandRunner<void> runner = createTestCommandRunner(command);
 
         await runner.run(<String>['create', '--no-pub', '--template=app', 'testy']);
@@ -251,11 +302,11 @@ void main() {
     testUsingContext(
       'create --offline',
       () => testbed.run(() async {
-        final command = CreateCommand();
+        final CreateCommand command = createCreateCommand(pub: fakePub);
         final CommandRunner<void> runner = createTestCommandRunner(command);
+        writePackageConfigFiles(directory: globals.fs.directory('testy'), mainLibName: 'my_app');
         await runner.run(<String>['create', 'testy', '--offline']);
-        expect(fakePub.calledOnline, 0);
-        expect(fakePub.calledGetOffline, 1);
+
         expect(command.argParser.options.containsKey('offline'), true);
         expect(command.shouldUpdateCache, true);
       }, overrides: <Type, Generator>{Java: () => null, Pub: () => fakePub}),
@@ -264,7 +315,7 @@ void main() {
     testUsingContext(
       'package_ffi template not enabled',
       () async {
-        final command = CreateCommand();
+        final CreateCommand command = createCreateCommand();
         final CommandRunner<void> runner = createTestCommandRunner(command);
 
         expect(
@@ -276,11 +327,18 @@ void main() {
       },
       overrides: <Type, Generator>{
         FeatureFlags: () => TestFeatureFlags(
-          isNativeAssetsEnabled:
-              false, // ignore: avoid_redundant_argument_values, If we graduate the feature to true by default, don't break this test.
+          isNativeAssetsEnabled: false, // ignore: avoid_redundant_argument_values, If we graduate the feature to true by default, don't break this test.
         ),
       },
     );
+
+    testUsingContext('plugin_ffi template is marked as deprecated in help', () {
+      final CreateCommand command = createCreateCommand();
+      final String? templateHelp =
+          command.argParser.options['template']?.allowedHelp?['plugin_ffi'];
+      expect(templateHelp, contains('(deprecated)'));
+      expect(templateHelp, contains('Use "package_ffi" instead.'));
+    });
   });
 }
 

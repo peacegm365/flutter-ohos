@@ -3,8 +3,8 @@
 // found in the LICENSE file.
 
 import 'package:collection/collection.dart';
-import 'package:flutter/material.dart';
 import 'package:flutter/rendering.dart';
+import 'package:flutter/widgets.dart';
 import 'package:flutter_test/flutter_test.dart';
 
 import '../rendering/rendering_tester.dart' show TestClipPaintingContext;
@@ -112,7 +112,7 @@ void main() {
   });
 
   // Regression test for https://github.com/flutter/flutter/issues/100451
-  testWidgets('ListView.separator respects findChildIndexCallback', (WidgetTester tester) async {
+  testWidgets('ListView.separated respects findChildIndexCallback', (WidgetTester tester) async {
     var finderCalled = false;
     var itemCount = 7;
     late StateSetter stateSetter;
@@ -131,7 +131,7 @@ void main() {
                 finderCalled = true;
                 return null;
               },
-              separatorBuilder: (BuildContext _, int _) => const Divider(),
+              separatorBuilder: (BuildContext _, int _) => const SizedBox(),
             );
           },
         ),
@@ -162,7 +162,7 @@ void main() {
         child: ListView(
           itemExtent: 200.0,
           children: List<Widget>.generate(20, (int i) {
-            return ColoredBox(color: Colors.green, child: Text('$i'));
+            return ColoredBox(color: const Color(0xFF00FF00), child: Text('$i'));
           }),
         ),
       ),
@@ -961,7 +961,7 @@ void main() {
         child: ListView.separated(
           itemCount: 10,
           itemBuilder: (BuildContext _, int _) => Container(height: 2000.0),
-          separatorBuilder: (BuildContext _, int _) => const Divider(),
+          separatorBuilder: (BuildContext _, int _) => const SizedBox(),
           clipBehavior: Clip.antiAlias,
         ),
       ),
@@ -1174,4 +1174,52 @@ void main() {
       throwsAssertionError,
     );
   });
+
+  testWidgets('ListView does not crash at zero area', (WidgetTester tester) async {
+    await tester.pumpWidget(
+      Directionality(
+        textDirection: TextDirection.ltr,
+        child: Center(
+          child: SizedBox.shrink(child: ListView(children: const <Widget>[Placeholder()])),
+        ),
+      ),
+    );
+    expect(tester.getSize(find.byType(ListView)), Size.zero);
+  });
+
+  testWidgets(
+    'ListView.separated itemExtentBuilder works with different extents for items and separators',
+    (WidgetTester tester) async {
+      final controller = ScrollController();
+      addTearDown(controller.dispose);
+      await tester.pumpWidget(
+        Directionality(
+          textDirection: TextDirection.ltr,
+          child: ListView.separated(
+            controller: controller,
+            itemCount: 10,
+            itemExtentBuilder: (int index, SliverLayoutDimensions dimensions) {
+              return index.isEven ? 100.0 : 10.0; // 100 for items, 10 for separators
+            },
+            itemBuilder: (BuildContext context, int index) {
+              return SizedBox(height: 100.0, child: Text('Item $index'));
+            },
+            separatorBuilder: (BuildContext context, int index) {
+              return SizedBox(height: 10.0, child: Text('Separator $index'));
+            },
+          ),
+        ),
+      );
+
+      expect(find.text('Item 0'), findsOneWidget);
+      expect(find.text('Separator 0'), findsOneWidget);
+      expect(find.text('Item 5'), findsOneWidget);
+      expect(find.text('Item 6'), findsNothing);
+
+      controller.jumpTo(200.0);
+      await tester.pump();
+      expect(find.text('Item 0'), findsNothing);
+      expect(find.text('Item 1'), findsOneWidget);
+    },
+  );
 }

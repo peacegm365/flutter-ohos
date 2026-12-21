@@ -33,6 +33,9 @@ class FakeAccessibilityFeatures implements AccessibilityFeatures {
     this.highContrast = false,
     this.onOffSwitchLabels = false,
     this.supportsAnnounce = false,
+    this.autoPlayAnimatedImages = false,
+    this.autoPlayVideos = false,
+    this.deterministicCursor = false,
   });
 
   /// An instance of [AccessibilityFeatures] where all the features are enabled.
@@ -45,6 +48,9 @@ class FakeAccessibilityFeatures implements AccessibilityFeatures {
     highContrast: true,
     onOffSwitchLabels: true,
     supportsAnnounce: true,
+    autoPlayAnimatedImages: true,
+    autoPlayVideos: true,
+    deterministicCursor: true,
   );
 
   @override
@@ -72,6 +78,15 @@ class FakeAccessibilityFeatures implements AccessibilityFeatures {
   final bool supportsAnnounce;
 
   @override
+  final bool autoPlayAnimatedImages;
+
+  @override
+  final bool autoPlayVideos;
+
+  @override
+  final bool deterministicCursor;
+
+  @override
   bool operator ==(Object other) {
     if (other.runtimeType != runtimeType) {
       return false;
@@ -84,7 +99,10 @@ class FakeAccessibilityFeatures implements AccessibilityFeatures {
         other.reduceMotion == reduceMotion &&
         other.highContrast == highContrast &&
         other.onOffSwitchLabels == onOffSwitchLabels &&
-        other.supportsAnnounce == supportsAnnounce;
+        other.supportsAnnounce == supportsAnnounce &&
+        other.autoPlayAnimatedImages == autoPlayAnimatedImages &&
+        other.autoPlayVideos == autoPlayVideos &&
+        other.deterministicCursor == deterministicCursor;
   }
 
   @override
@@ -98,6 +116,9 @@ class FakeAccessibilityFeatures implements AccessibilityFeatures {
       highContrast,
       onOffSwitchLabels,
       supportsAnnounce,
+      autoPlayAnimatedImages,
+      autoPlayVideos,
+      deterministicCursor,
     );
   }
 
@@ -158,8 +179,7 @@ class FakeViewPadding implements ViewPadding {
 class TestPlatformDispatcher implements PlatformDispatcher {
   /// Constructs a [TestPlatformDispatcher] that defers all behavior to the given
   /// [PlatformDispatcher] unless explicitly overridden for test purposes.
-  TestPlatformDispatcher({required PlatformDispatcher platformDispatcher})
-    : _platformDispatcher = platformDispatcher {
+  TestPlatformDispatcher({required this._platformDispatcher}) {
     _updateViewsAndDisplays();
     _platformDispatcher.onMetricsChanged = _handleMetricsChanged;
     _platformDispatcher.onViewFocusChange = _handleViewFocusChanged;
@@ -682,6 +702,16 @@ class TestPlatformDispatcher implements PlatformDispatcher {
     _platformDispatcher.scheduleFrame();
   }
 
+  /// Resets the engine's internal caches.
+  ///
+  /// This is primarily intended for test harnesses to ensure test isolation
+  /// and prevent cached offscreen render targets or other transient engine
+  /// state from leaking across consecutive tests.
+  @override
+  void resetInternalState() {
+    _platformDispatcher.resetInternalState();
+  }
+
   @override
   bool get semanticsEnabled => _semanticsEnabledTestValue ?? _platformDispatcher.semanticsEnabled;
   bool? _semanticsEnabledTestValue;
@@ -987,13 +1017,7 @@ class TestPlatformDispatcher implements PlatformDispatcher {
 class TestFlutterView implements FlutterView {
   /// Constructs a [TestFlutterView] that defers all behavior to the given
   /// [FlutterView] unless explicitly overridden for testing.
-  TestFlutterView({
-    required FlutterView view,
-    required TestPlatformDispatcher platformDispatcher,
-    required TestDisplay display,
-  }) : _view = view,
-       _platformDispatcher = platformDispatcher,
-       _display = display;
+  TestFlutterView({required this._view, required this._platformDispatcher, required this._display});
 
   /// The [FlutterView] backing this [TestFlutterView].
   final FlutterView _view;

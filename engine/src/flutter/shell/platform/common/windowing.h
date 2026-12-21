@@ -14,6 +14,15 @@ enum class WindowArchetype {
 
   // Dialog window.
   kDialog,
+
+  // Tooltip window.
+  kTooltip,
+
+  // Popup window.
+  kPopup,
+
+  // Satellite window.
+  kSatellite,
 };
 
 }  // namespace flutter

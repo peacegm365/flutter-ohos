@@ -4,8 +4,11 @@
 
 import 'dart:math' as math;
 
-import 'package:flutter/material.dart';
+import 'package:flutter/widgets.dart';
 import 'package:flutter_test/flutter_test.dart';
+
+const Color _kBlue = Color(0xFF0000FF);
+const Color _kRed = Color(0xFFFF0000);
 
 void main() {
   testWidgets('Scrollable scaled up', (WidgetTester tester) async {
@@ -13,7 +16,7 @@ void main() {
     addTearDown(controller.dispose);
 
     await tester.pumpWidget(
-      MaterialApp(
+      TestWidgetsApp(
         home: Transform.scale(
           scale: 2.0,
           child: Center(
@@ -25,7 +28,7 @@ void main() {
                 itemBuilder: (BuildContext context, int index) {
                   return Container(
                     height: 100.0,
-                    color: index.isEven ? Colors.blue : Colors.red,
+                    color: index.isEven ? _kBlue : _kRed,
                     child: Text('Tile $index'),
                   );
                 },
@@ -59,7 +62,7 @@ void main() {
     addTearDown(controller.dispose);
 
     await tester.pumpWidget(
-      MaterialApp(
+      TestWidgetsApp(
         home: Transform.scale(
           scale: 0.5,
           child: Center(
@@ -71,7 +74,7 @@ void main() {
                 itemBuilder: (BuildContext context, int index) {
                   return Container(
                     height: 100.0,
-                    color: index.isEven ? Colors.blue : Colors.red,
+                    color: index.isEven ? _kBlue : _kRed,
                     child: Text('Tile $index'),
                   );
                 },
@@ -105,7 +108,7 @@ void main() {
     addTearDown(controller.dispose);
 
     await tester.pumpWidget(
-      MaterialApp(
+      TestWidgetsApp(
         home: Transform.rotate(
           angle: math.pi / 2,
           child: Center(
@@ -117,7 +120,7 @@ void main() {
                 itemBuilder: (BuildContext context, int index) {
                   return Container(
                     height: 100.0,
-                    color: index.isEven ? Colors.blue : Colors.red,
+                    color: index.isEven ? _kBlue : _kRed,
                     child: Text('Tile $index'),
                   );
                 },
@@ -147,7 +150,7 @@ void main() {
     addTearDown(controller.dispose);
 
     await tester.pumpWidget(
-      MaterialApp(
+      TestWidgetsApp(
         home: Transform(
           transform: Matrix4.identity()
             ..setEntry(3, 2, 0.001)
@@ -161,7 +164,7 @@ void main() {
                 itemBuilder: (BuildContext context, int index) {
                   return Container(
                     height: 100.0,
-                    color: index.isEven ? Colors.blue : Colors.red,
+                    color: index.isEven ? _kBlue : _kRed,
                     child: Text('Tile $index'),
                   );
                 },

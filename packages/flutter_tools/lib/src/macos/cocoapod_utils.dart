@@ -19,6 +19,7 @@ Future<void> processPodsIfNeeded(
   String buildDirectory,
   BuildMode buildMode, {
   bool forceCocoaPodsOnly = false,
+  bool forceSwiftPM = false,
 }) async {
   final FlutterProject project = xcodeProject.parent;
 
@@ -35,6 +36,7 @@ Future<void> processPodsIfNeeded(
     iosPlatform: project.ios.existsSync(),
     macOSPlatform: project.macos.existsSync(),
     forceCocoaPodsOnly: forceCocoaPodsOnly,
+    forceSwiftPM: forceSwiftPM,
   );
 
   // If there are no plugins and if the project is a not module with an existing
@@ -60,12 +62,20 @@ Future<void> processPodsIfNeeded(
     final swiftPackageManager = SwiftPackageManager(
       fileSystem: globals.localFileSystem,
       templateRenderer: globals.templateRenderer,
+      processUtils: globals.processUtils,
+      config: globals.config,
+      logger: globals.logger,
     );
     final FlutterDarwinPlatform platform = xcodeProject is IosProject
         ? FlutterDarwinPlatform.ios
         : FlutterDarwinPlatform.macos;
 
-    await swiftPackageManager.generatePluginsSwiftPackage(const <Plugin>[], platform, xcodeProject);
+    await swiftPackageManager.generatePluginsSwiftPackage(
+      const <Plugin>[],
+      platform,
+      xcodeProject,
+      flutterAsADependency: false,
+    );
   }
 
   // If the Xcode project, Podfile, generated plugin Swift Package, or podhelper

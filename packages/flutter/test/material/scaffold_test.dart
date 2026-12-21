@@ -53,6 +53,44 @@ void main() {
     expect(controller.position.pixels, 100.0);
   });
 
+  testWidgets('keyboardDismissBehavior.OnDrag with drawer tests', (WidgetTester tester) async {
+    final scaffoldKey = GlobalKey<ScaffoldState>();
+
+    await tester.pumpWidget(
+      MaterialApp(
+        home: Scaffold(
+          key: scaffoldKey,
+          drawer: Container(),
+          body: Column(
+            children: <Widget>[
+              const TextField(),
+              Expanded(
+                child: SingleChildScrollView(
+                  keyboardDismissBehavior: ScrollViewKeyboardDismissBehavior.onDrag,
+                  child: Container(height: 1000),
+                ),
+              ),
+            ],
+          ),
+        ),
+      ),
+    );
+
+    expect(tester.testTextInput.isVisible, isFalse);
+    final Finder finder = find.byType(TextField).first;
+    await tester.tap(finder);
+    expect(tester.testTextInput.isVisible, isTrue);
+
+    await tester.drag(find.byType(SingleChildScrollView).first, const Offset(0.0, -40.0));
+    await tester.pumpAndSettle();
+
+    expect(tester.testTextInput.isVisible, isFalse);
+    scaffoldKey.currentState!.openDrawer();
+    await tester.pumpAndSettle();
+
+    expect(tester.testTextInput.isVisible, isFalse);
+  });
+
   testWidgets('Scaffold drawer callback test', (WidgetTester tester) async {
     var isDrawerOpen = false;
     var isEndDrawerOpen = false;
@@ -122,6 +160,51 @@ void main() {
     await tester.flingFrom(Offset(width - 1, 0.0), const Offset(-10.0, 0.0), 10.0);
     await tester.pumpAndSettle();
     expect(onEndDrawerChangedCalled, false);
+  });
+
+  testWidgets('ListView dismiss keyboard onDrag and keep dismissed on drawer opened test', (
+    WidgetTester tester,
+  ) async {
+    final list = List<int>.generate(50, (int i) => i);
+    final scaffoldKey = GlobalKey<ScaffoldState>();
+
+    await tester.pumpWidget(
+      MaterialApp(
+        home: Center(
+          child: Scaffold(
+            key: scaffoldKey,
+            drawer: Container(),
+            body: Column(
+              children: <Widget>[
+                const TextField(),
+                Expanded(
+                  child: ListView(
+                    keyboardDismissBehavior: ScrollViewKeyboardDismissBehavior.onDrag,
+                    children: list.map((int i) {
+                      return Container(height: 50);
+                    }).toList(),
+                  ),
+                ),
+              ],
+            ),
+          ),
+        ),
+      ),
+    );
+
+    expect(tester.testTextInput.isVisible, isFalse);
+    final Finder finder = find.byType(EditableText).first;
+    await tester.tap(finder);
+    expect(tester.testTextInput.isVisible, isTrue);
+
+    await tester.drag(find.byType(ListView).first, const Offset(0.0, -40.0));
+    await tester.pumpAndSettle();
+
+    expect(tester.testTextInput.isVisible, isFalse);
+    scaffoldKey.currentState!.openDrawer();
+    await tester.pumpAndSettle();
+
+    expect(tester.testTextInput.isVisible, isFalse);
   });
 
   testWidgets('Scaffold control test', (WidgetTester tester) async {
@@ -674,73 +757,69 @@ void main() {
     }),
   );
 
-  testWidgets(
-    'Tapping the status bar scrolls to top with ease out curve animation',
-    (WidgetTester tester) async {
-      const duration = 1000;
-      final stops = <double>[0.842, 0.959, 0.993, 1.0];
-      const double scrollOffset = 1000;
+  testWidgets('Tapping the status bar scrolls to top with ease out curve animation', (
+    WidgetTester tester,
+  ) async {
+    const duration = 1000;
+    final stops = <double>[0.842, 0.959, 0.993, 1.0];
+    const double scrollOffset = 1000;
 
-      await tester.pumpWidget(buildStatusBarTestApp());
-      final ScrollableState scrollable = tester.state(find.byType(Scrollable));
-      scrollable.position.jumpTo(scrollOffset);
+    await tester.pumpWidget(buildStatusBarTestApp());
+    final ScrollableState scrollable = tester.state(find.byType(Scrollable));
+    scrollable.position.jumpTo(scrollOffset);
 
-      tester.simulateStatusBarTap();
-      await tester.pump(Duration.zero);
-      expect(scrollable.position.pixels, equals(scrollOffset));
+    tester.simulateStatusBarTap();
+    await tester.pump(Duration.zero);
+    expect(scrollable.position.pixels, equals(scrollOffset));
 
-      for (var i = 0; i < stops.length; i++) {
-        await tester.pump(Duration(milliseconds: duration ~/ stops.length));
-        // Scroll pixel position is very long double, compare with floored int
-        // pixel position
-        expect(
-          scrollable.position.pixels.toInt(),
-          equals((scrollOffset * (1 - stops[i])).toInt()),
-          reason: 'stop $i',
-        );
-      }
-
-      // Finally stops at the top.
-      expect(scrollable.position.pixels, equals(0.0));
-    },
-    variant: TargetPlatformVariant.only(TargetPlatform.iOS),
-  );
-
-  testWidgets(
-    'status bar tap only scrolls the foregrounded primary controller',
-    (WidgetTester tester) async {
-      final app = MaterialApp(
-        initialRoute: 'a',
-        onGenerateInitialRoutes: (initialRoute) {
-          return [
-            MaterialPageRoute(builder: (context) => _ScaffoldWithPrimaryScrollView()),
-            MaterialPageRoute(builder: (context) => _ScaffoldWithPrimaryScrollView()),
-          ];
-        },
-        onGenerateRoute: (_) => throw UnimplementedError(),
+    for (var i = 0; i < stops.length; i++) {
+      await tester.pump(Duration(milliseconds: duration ~/ stops.length));
+      // Scroll pixel position is very long double, compare with floored int
+      // pixel position
+      expect(
+        scrollable.position.pixels.toInt(),
+        equals((scrollOffset * (1 - stops[i])).toInt()),
+        reason: 'stop $i',
       );
-      await tester.pumpWidget(app);
+    }
 
-      final Iterable<ScrollableState> scrollables = tester.stateList<ScrollableState>(
-        find.descendant(
-          of: find.byType(_ScaffoldWithPrimaryScrollView, skipOffstage: false),
-          matching: find.byType(Scrollable, skipOffstage: false),
-          skipOffstage: false,
-        ),
-      );
+    // Finally stops at the top.
+    expect(scrollable.position.pixels, equals(0.0));
+  }, variant: TargetPlatformVariant.only(TargetPlatform.iOS));
 
-      final [ScrollableState scrollable1, ScrollableState scrollable2] = scrollables.toList();
-      expect(scrollable1.position.pixels, 1000);
-      expect(scrollable2.position.pixels, 1000);
+  testWidgets('status bar tap only scrolls the foregrounded primary controller', (
+    WidgetTester tester,
+  ) async {
+    final app = MaterialApp(
+      initialRoute: 'a',
+      onGenerateInitialRoutes: (initialRoute) {
+        return [
+          MaterialPageRoute(builder: (context) => _ScaffoldWithPrimaryScrollView()),
+          MaterialPageRoute(builder: (context) => _ScaffoldWithPrimaryScrollView()),
+        ];
+      },
+      onGenerateRoute: (_) => throw UnimplementedError(),
+    );
+    await tester.pumpWidget(app);
 
-      tester.simulateStatusBarTap();
-      await tester.pumpAndSettle();
+    final Iterable<ScrollableState> scrollables = tester.stateList<ScrollableState>(
+      find.descendant(
+        of: find.byType(_ScaffoldWithPrimaryScrollView, skipOffstage: false),
+        matching: find.byType(Scrollable, skipOffstage: false),
+        skipOffstage: false,
+      ),
+    );
 
-      expect(scrollable1.position.pixels, 1000);
-      expect(scrollable2.position.pixels, 0);
-    },
-    variant: TargetPlatformVariant.only(TargetPlatform.iOS),
-  );
+    final [ScrollableState scrollable1, ScrollableState scrollable2] = scrollables.toList();
+    expect(scrollable1.position.pixels, 1000);
+    expect(scrollable2.position.pixels, 1000);
+
+    tester.simulateStatusBarTap();
+    await tester.pumpAndSettle();
+
+    expect(scrollable1.position.pixels, 1000);
+    expect(scrollable2.position.pixels, 0);
+  }, variant: TargetPlatformVariant.only(TargetPlatform.iOS));
 
   testWidgets('Bottom sheet cannot overlap app bar', (WidgetTester tester) async {
     final Key sheetKey = UniqueKey();
@@ -2106,63 +2185,61 @@ void main() {
     expect(scaffoldState.isDrawerOpen, true);
   });
 
-  testWidgets(
-    'Drawer does not open with a drag gesture when it is disabled on mobile',
-    (WidgetTester tester) async {
-      await tester.pumpWidget(
-        MaterialApp(
-          home: Scaffold(
-            drawer: const Drawer(child: Text('Drawer')),
-            body: const Text('Scaffold Body'),
-            appBar: AppBar(centerTitle: true, title: const Text('Title')),
-          ),
+  testWidgets('Drawer does not open with a drag gesture when it is disabled on mobile', (
+    WidgetTester tester,
+  ) async {
+    await tester.pumpWidget(
+      MaterialApp(
+        home: Scaffold(
+          drawer: const Drawer(child: Text('Drawer')),
+          body: const Text('Scaffold Body'),
+          appBar: AppBar(centerTitle: true, title: const Text('Title')),
         ),
-      );
-      ScaffoldState scaffoldState = tester.state(find.byType(Scaffold));
-      expect(scaffoldState.isDrawerOpen, false);
+      ),
+    );
+    ScaffoldState scaffoldState = tester.state(find.byType(Scaffold));
+    expect(scaffoldState.isDrawerOpen, false);
 
-      // Test that we can open the drawer with a drag gesture when
-      // `Scaffold.drawerEnableDragGesture` is true.
-      await tester.dragFrom(const Offset(0, 100), const Offset(300, 0));
-      await tester.pumpAndSettle();
-      expect(scaffoldState.isDrawerOpen, true);
+    // Test that we can open the drawer with a drag gesture when
+    // `Scaffold.drawerEnableDragGesture` is true.
+    await tester.dragFrom(const Offset(0, 100), const Offset(300, 0));
+    await tester.pumpAndSettle();
+    expect(scaffoldState.isDrawerOpen, true);
 
-      await tester.dragFrom(const Offset(300, 100), const Offset(-300, 0));
-      await tester.pumpAndSettle();
-      expect(scaffoldState.isDrawerOpen, false);
+    await tester.dragFrom(const Offset(300, 100), const Offset(-300, 0));
+    await tester.pumpAndSettle();
+    expect(scaffoldState.isDrawerOpen, false);
 
-      await tester.pumpWidget(
-        MaterialApp(
-          home: Scaffold(
-            drawer: const Drawer(child: Text('Drawer')),
-            drawerEnableOpenDragGesture: false,
-            body: const Text('Scaffold body'),
-            appBar: AppBar(centerTitle: true, title: const Text('Title')),
-          ),
+    await tester.pumpWidget(
+      MaterialApp(
+        home: Scaffold(
+          drawer: const Drawer(child: Text('Drawer')),
+          drawerEnableOpenDragGesture: false,
+          body: const Text('Scaffold body'),
+          appBar: AppBar(centerTitle: true, title: const Text('Title')),
         ),
-      );
-      scaffoldState = tester.state(find.byType(Scaffold));
-      expect(scaffoldState.isDrawerOpen, false);
+      ),
+    );
+    scaffoldState = tester.state(find.byType(Scaffold));
+    expect(scaffoldState.isDrawerOpen, false);
 
-      // Test that we cannot open the drawer with a drag gesture when
-      // `Scaffold.drawerEnableDragGesture` is false.
-      await tester.dragFrom(const Offset(0, 100), const Offset(300, 0));
-      await tester.pumpAndSettle();
-      expect(scaffoldState.isDrawerOpen, false);
+    // Test that we cannot open the drawer with a drag gesture when
+    // `Scaffold.drawerEnableDragGesture` is false.
+    await tester.dragFrom(const Offset(0, 100), const Offset(300, 0));
+    await tester.pumpAndSettle();
+    expect(scaffoldState.isDrawerOpen, false);
 
-      // Test that we can close drawer with a drag gesture when
-      // `Scaffold.drawerEnableDragGesture` is false.
-      final Finder drawerOpenButton = find.byType(IconButton).first;
-      await tester.tap(drawerOpenButton);
-      await tester.pumpAndSettle();
-      expect(scaffoldState.isDrawerOpen, true);
+    // Test that we can close drawer with a drag gesture when
+    // `Scaffold.drawerEnableDragGesture` is false.
+    final Finder drawerOpenButton = find.byType(IconButton).first;
+    await tester.tap(drawerOpenButton);
+    await tester.pumpAndSettle();
+    expect(scaffoldState.isDrawerOpen, true);
 
-      await tester.dragFrom(const Offset(300, 100), const Offset(-300, 0));
-      await tester.pumpAndSettle();
-      expect(scaffoldState.isDrawerOpen, false);
-    },
-    variant: TargetPlatformVariant.mobile(),
-  );
+    await tester.dragFrom(const Offset(300, 100), const Offset(-300, 0));
+    await tester.pumpAndSettle();
+    expect(scaffoldState.isDrawerOpen, false);
+  }, variant: TargetPlatformVariant.mobile());
 
   testWidgets('Drawer does not open with a drag gesture on desktop', (WidgetTester tester) async {
     await tester.pumpWidget(
@@ -2820,9 +2897,8 @@ void main() {
           home: Scaffold(
             body: Builder(
               builder: (BuildContext context) {
-                ScaffoldMessenger.of(
-                  context,
-                ).showSnackBar(const SnackBar(content: Text('SnackBar')));
+                ScaffoldMessenger.of(context)
+                    .showSnackBar(const SnackBar(content: Text('SnackBar')));
                 return const SizedBox.shrink();
               },
             ),
@@ -3601,6 +3677,55 @@ void main() {
     expect(find.byType(FloatingActionButton), findsNothing);
   });
 
+  testWidgets('Scaffold FAB animates without rebuilding', (WidgetTester tester) async {
+    bool? dirty;
+    bool? checkDirty() {
+      final Finder finder = find.descendant(
+        of: find.byType(ScrollNotificationObserver),
+        matching: find.ancestor(
+          of: find.byType(CustomMultiChildLayout),
+          matching: find.byWidgetPredicate((widget) {
+            return widget is AnimatedBuilder || widget is Builder;
+          }),
+        ),
+      );
+      return finder.tryEvaluate() ? tester.element(finder).dirty : null;
+    }
+
+    final fabLocation = ValueNotifier<FloatingActionButtonLocation>(.centerDocked);
+    const builderKey = Key('Builder');
+    await tester.pumpWidget(
+      MaterialApp(
+        home: ValueListenableBuilder(
+          key: builderKey,
+          valueListenable: fabLocation,
+          builder: (context, location, child) {
+            dirty = checkDirty();
+
+            return Scaffold(
+              body: const SizedBox.expand(),
+              floatingActionButton: FloatingActionButton(onPressed: () {}),
+              floatingActionButtonLocation: location,
+            );
+          },
+        ),
+      ),
+    );
+
+    // Switch the FAB location to trigger the animation.
+    fabLocation.value = .endFloat;
+    await tester.pump(Durations.short1);
+
+    // Trigger a rebuild to update the "dirty" value.
+    tester.element(find.byKey(builderKey)).markNeedsBuild();
+    await tester.pump(Durations.short1);
+
+    // The element that builds the Scaffold's CustomMultiChildLayout should not be dirty.
+    expect(dirty, isFalse);
+
+    fabLocation.dispose();
+  });
+
   testWidgets('Scaffold background color defaults to ColorScheme.surface', (
     WidgetTester tester,
   ) async {
@@ -3632,9 +3757,8 @@ void main() {
           home: Builder(
             builder: (BuildContext context) {
               return MediaQuery(
-                data: MediaQuery.of(
-                  context,
-                ).copyWith(viewInsets: EdgeInsets.only(bottom: keyboardHeight)),
+                data: MediaQuery.of(context)
+                    .copyWith(viewInsets: EdgeInsets.only(bottom: keyboardHeight)),
                 child: Scaffold(
                   extendBody: true,
                   body: SizedBox.expand(key: bodyKey),
@@ -3750,12 +3874,7 @@ class _GeometryCachePainter extends CustomPainter {
 }
 
 class _CustomPageRoute<T> extends PageRoute<T> {
-  _CustomPageRoute({
-    required this.builder,
-    RouteSettings super.settings = const RouteSettings(),
-    this.maintainState = true,
-    super.fullscreenDialog,
-  });
+  _CustomPageRoute({required this.builder, super.fullscreenDialog});
 
   final WidgetBuilder builder;
 
@@ -3769,7 +3888,7 @@ class _CustomPageRoute<T> extends PageRoute<T> {
   String? get barrierLabel => null;
 
   @override
-  final bool maintainState;
+  bool get maintainState => true;
 
   @override
   Widget buildPage(

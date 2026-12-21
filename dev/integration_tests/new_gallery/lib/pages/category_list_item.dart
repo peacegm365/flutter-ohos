@@ -167,7 +167,7 @@ class _CategoryHeader extends StatelessWidget {
         color: colorScheme.onBackground,
         clipBehavior: Clip.antiAlias,
         child: SizedBox(
-          width: MediaQuery.of(context).size.width,
+          width: MediaQuery.widthOf(context),
           child: InkWell(
             // Makes integration tests possible.
             key: ValueKey<String>('${category.name}CategoryHeader'),
@@ -193,9 +193,8 @@ class _CategoryHeader extends StatelessWidget {
                         padding: const EdgeInsetsDirectional.only(start: 8),
                         child: Text(
                           category.displayTitle(GalleryLocalizations.of(context)!)!,
-                          style: Theme.of(
-                            context,
-                          ).textTheme.headlineSmall!.apply(color: colorScheme.onSurface),
+                          style: Theme.of(context).textTheme.headlineSmall!
+                              .apply(color: colorScheme.onSurface),
                         ),
                       ),
                     ],

@@ -11,6 +11,7 @@
 #include <unordered_map>
 #include <utility>
 
+#include "flutter/display_list/image/dl_image.h"
 #include "flutter/fml/logging.h"
 #include "flutter/fml/status_or.h"
 #include "impeller/base/validation.h"
@@ -184,7 +185,6 @@ class ContentContext {
   PipelineRef GetFramebufferBlendSoftLightPipeline(ContentContextOptions opts) const;
   PipelineRef GetGaussianBlurPipeline(ContentContextOptions opts) const;
   PipelineRef GetGlyphAtlasPipeline(ContentContextOptions opts) const;
-  PipelineRef GetLinePipeline(ContentContextOptions opts) const;
   PipelineRef GetLinearGradientFillPipeline(ContentContextOptions opts) const;
   PipelineRef GetLinearGradientSSBOFillPipeline(ContentContextOptions opts) const;
   PipelineRef GetLinearGradientUniformFillPipeline(ContentContextOptions opts) const;
@@ -214,6 +214,9 @@ class ContentContext {
   PipelineRef GetTiledTexturePipeline(ContentContextOptions opts) const;
   PipelineRef GetXorBlendPipeline(ContentContextOptions opts) const;
   PipelineRef GetYUVToRGBFilterPipeline(ContentContextOptions opts) const;
+  PipelineRef GetUberSDFPipeline(ContentContextOptions opts) const;
+  PipelineRef GetUberSDFSSBOPipeline(ContentContextOptions opts) const;
+  PipelineRef GetComplexRSEPipeline(ContentContextOptions opts) const;
 #ifdef IMPELLER_ENABLE_OPENGLES
 #if !defined(FML_OS_EMSCRIPTEN)
   PipelineRef GetTiledTextureExternalPipeline(ContentContextOptions opts) const;
@@ -279,6 +282,26 @@ class ContentContext {
   /// GetCachedRuntimeEffectPipeline.
   void ClearCachedRuntimeEffectPipeline(
       const std::string& unique_entrypoint_name) const;
+
+  /// @brief Enable or disable texture caching.
+  void SetTextureCachingEnabled(bool enabled);
+
+  /// @brief Get a cached texture for the given image.
+  std::shared_ptr<Texture> GetCachedTexture(
+      const flutter::DlImage* image) const;
+
+  /// @brief Set a cached texture for the given image.
+  void SetCachedTexture(const flutter::DlImage* image,
+                        const std::shared_ptr<Texture>& texture) const;
+
+  /// @brief Remove a cached texture for the given image.
+  void RemoveCachedTexture(const flutter::DlImage* image) const;
+
+  /// @brief Clear all cached textures.
+  void ClearCachedTextures() const;
+
+  /// @brief Clear all cached render targets from the render target cache.
+  void ClearRenderTargetCache() const;
 
   /// @brief Retrieve the current host buffer for transient storage of indexes
   ///        used for indexed draws.
@@ -376,6 +399,10 @@ class ContentContext {
 #ifdef FML_OS_OHOS
   ColorSpace target_color_space_ = ColorSpace::kSRGB;
 #endif
+
+  bool is_texture_caching_enabled_ = false;
+  mutable std::unordered_map<const flutter::DlImage*, std::shared_ptr<Texture>>
+      texture_cache_;
 
   ContentContext(const ContentContext&) = delete;
 

@@ -307,6 +307,7 @@ class CupertinoTextField extends StatefulWidget {
     this.scribbleEnabled = true,
     this.stylusHandwritingEnabled = EditableText.defaultStylusHandwritingEnabled,
     this.enableIMEPersonalizedLearning = true,
+    this.enableInlinePrediction,
     this.contextMenuBuilder = _defaultContextMenuBuilder,
     this.spellCheckConfiguration,
     this.magnifierConfiguration,
@@ -446,6 +447,7 @@ class CupertinoTextField extends StatefulWidget {
     this.scribbleEnabled = true,
     this.stylusHandwritingEnabled = true,
     this.enableIMEPersonalizedLearning = true,
+    this.enableInlinePrediction,
     this.contextMenuBuilder = _defaultContextMenuBuilder,
     this.spellCheckConfiguration,
     this.magnifierConfiguration,
@@ -799,6 +801,9 @@ class CupertinoTextField extends StatefulWidget {
   /// {@macro flutter.services.TextInputConfiguration.enableIMEPersonalizedLearning}
   final bool enableIMEPersonalizedLearning;
 
+  /// {@macro flutter.services.TextInputConfiguration.enableInlinePrediction}
+  final bool? enableInlinePrediction;
+
   /// {@macro flutter.widgets.editableText.contentInsertionConfiguration}
   final ContentInsertionConfiguration? contentInsertionConfiguration;
 
@@ -1015,6 +1020,13 @@ class CupertinoTextField extends StatefulWidget {
         'enableIMEPersonalizedLearning',
         enableIMEPersonalizedLearning,
         defaultValue: true,
+      ),
+    );
+    properties.add(
+      DiagnosticsProperty<bool?>(
+        'enableInlinePrediction',
+        enableInlinePrediction,
+        defaultValue: null,
       ),
     );
     properties.add(
@@ -1628,6 +1640,7 @@ class _CupertinoTextFieldState extends State<CupertinoTextField>
             scribbleEnabled: widget.scribbleEnabled,
             stylusHandwritingEnabled: widget.stylusHandwritingEnabled,
             enableIMEPersonalizedLearning: widget.enableIMEPersonalizedLearning,
+            enableInlinePrediction: widget.enableInlinePrediction,
             contentInsertionConfiguration: widget.contentInsertionConfiguration,
             contextMenuBuilder: widget.contextMenuBuilder,
             spellCheckConfiguration: spellCheckConfiguration,
@@ -1751,12 +1764,10 @@ class _BaselineAlignedStackParentData extends ContainerBoxParentData<RenderBox> 
 class _RenderBaselineAlignedStack extends RenderBox
     with SlottedContainerRenderObjectMixin<_BaselineAlignedStackSlot, RenderBox> {
   _RenderBaselineAlignedStack({
-    required TextAlignVertical textAlignVertical,
-    required TextBaseline editableTextBaseline,
-    required TextBaseline placeholderBaseline,
-  }) : _textAlignVertical = textAlignVertical,
-       _editableTextBaseline = editableTextBaseline,
-       _placeholderBaseline = placeholderBaseline;
+    required this._textAlignVertical,
+    required this._editableTextBaseline,
+    required this._placeholderBaseline,
+  });
 
   TextAlignVertical get textAlignVertical => _textAlignVertical;
   TextAlignVertical _textAlignVertical;

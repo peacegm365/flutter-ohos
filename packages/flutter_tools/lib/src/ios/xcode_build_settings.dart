@@ -12,15 +12,6 @@ import '../globals.dart' as globals;
 import '../project.dart';
 import 'xcodeproj.dart';
 
-String flutterMacOSFrameworkDir(BuildMode mode, FileSystem fileSystem, Artifacts artifacts) {
-  final String flutterMacOSFramework = artifacts.getArtifactPath(
-    Artifact.flutterMacOSFramework,
-    platform: TargetPlatform.darwin,
-    mode: mode,
-  );
-  return fileSystem.path.normalize(fileSystem.path.dirname(flutterMacOSFramework));
-}
-
 /// Writes or rewrites Xcode property files with the specified information.
 ///
 /// useMacOSConfig: Optional parameter that controls whether we use the macOS
@@ -101,14 +92,18 @@ void _updateGeneratedEnvironmentVariablesScript({
   required List<String> xcodeBuildSettings,
   bool useMacOSConfig = false,
 }) {
-  final localsBuffer = StringBuffer();
+  final exportFileBuffer = StringBuffer();
+  final envBuffer = StringBuffer();
 
-  localsBuffer.writeln('#!/bin/sh');
-  localsBuffer.writeln('# This is a generated file; do not edit or check into version control.');
+  exportFileBuffer.writeln('#!/bin/sh');
+  exportFileBuffer.writeln(
+    '# This is a generated file; do not edit or check into version control.',
+  );
   for (final line in xcodeBuildSettings) {
     if (!line.contains('[')) {
       // Exported conditional Xcode build settings do not work.
-      localsBuffer.writeln('export "$line"');
+      exportFileBuffer.writeln('export "$line"');
+      envBuffer.writeln(line);
     }
   }
 
@@ -116,8 +111,14 @@ void _updateGeneratedEnvironmentVariablesScript({
       ? project.macos.generatedEnvironmentVariableExportScript
       : project.ios.generatedEnvironmentVariableExportScript;
   generatedModuleBuildPhaseScript.createSync(recursive: true);
-  generatedModuleBuildPhaseScript.writeAsStringSync(localsBuffer.toString());
+  generatedModuleBuildPhaseScript.writeAsStringSync(exportFileBuffer.toString());
   globals.os.chmod(generatedModuleBuildPhaseScript, '755');
+
+  final File envFile = useMacOSConfig
+      ? project.macos.generatedNativeIntegrationEnvironmentFile
+      : project.ios.generatedNativeIntegrationEnvironmentFile;
+  envFile.createSync(recursive: true);
+  envFile.writeAsStringSync(envBuffer.toString());
 }
 
 /// Build name parsed and validated from build info and manifest. Used for CFBundleShortVersionString.
@@ -161,6 +162,13 @@ Future<List<String>> _xcodeBuildSettingsLines({
   // This holds because requiresProjectRoot is true for this command
   xcodeBuildSettings.add(
     'FLUTTER_APPLICATION_PATH=${globals.fs.path.normalize(project.directory.path)}',
+  );
+
+  final String packageDirectory = useMacOSConfig
+      ? project.macos.flutterFrameworkSwiftPackageDirectory.path
+      : project.ios.flutterFrameworkSwiftPackageDirectory.path;
+  xcodeBuildSettings.add(
+    'FLUTTER_FRAMEWORK_SWIFT_PACKAGE_PATH=${globals.fs.path.normalize(packageDirectory)}',
   );
 
   // Tell CocoaPods behavior to codesign in parallel with rest of scripts to speed it up.

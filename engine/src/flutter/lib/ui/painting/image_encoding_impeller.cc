@@ -5,10 +5,12 @@
 #include "flutter/lib/ui/painting/image_encoding_impeller.h"
 
 #include "flutter/display_list/geometry/dl_geometry_conversions.h"
+#include "flutter/impeller/display_list/dl_image_impeller.h"
 #include "flutter/lib/ui/painting/image.h"
 #include "fml/status.h"
 #include "impeller/core/device_buffer.h"
 #include "impeller/core/formats.h"
+#include "impeller/display_list/aiks_context.h"
 #include "impeller/renderer/command_buffer.h"
 #include "impeller/renderer/context.h"
 #include "third_party/skia/include/core/SkBitmap.h"
@@ -29,6 +31,8 @@ std::optional<SkColorType> ToSkColorType(impeller::PixelFormat format) {
       return SkColorType::kBGR_101010x_XR_SkColorType;
     case impeller::PixelFormat::kB10G10R10A10XR:
       return SkColorType::kBGRA_10101010_XR_SkColorType;
+    case impeller::PixelFormat::kR32G32B32A32Float:
+      return SkColorType::kRGBA_F32_SkColorType;
     default:
       return std::nullopt;
   }
@@ -137,13 +141,28 @@ void ImageEncodingImpeller::ConvertDlImageToSkImage(
     std::function<void(fml::StatusOr<sk_sp<SkImage>>)> encode_task,
     const fml::TaskRunnerAffineWeakPtr<SnapshotDelegate>& snapshot_delegate,
     const std::shared_ptr<impeller::Context>& impeller_context) {
-  auto texture = dl_image->impeller_texture();
-
+  auto impeller_image = dl_image->asImpellerImage();
+  if (!impeller_image) {
+    encode_task(fml::Status(fml::StatusCode::kFailedPrecondition,
+                            "Image is not an Impeller image."));
+    return;
+  }
   if (impeller_context == nullptr) {
     encode_task(fml::Status(fml::StatusCode::kFailedPrecondition,
                             "Impeller context was null."));
     return;
   }
+
+  std::shared_ptr<impeller::AiksContext> aiks_context =
+      snapshot_delegate ? snapshot_delegate->GetAiksContext() : nullptr;
+  std::unique_ptr<impeller::AiksContext> fallback_aiks_context;
+  if (!aiks_context) {
+    fallback_aiks_context =
+        std::make_unique<impeller::AiksContext>(impeller_context, nullptr);
+    aiks_context = {fallback_aiks_context.get(), [](auto*) {}};
+  }
+  auto texture =
+      impeller_image->GetImpellerTexture(aiks_context->GetContentContext());
 
   if (texture == nullptr) {
     encode_task(
@@ -151,7 +170,9 @@ void ImageEncodingImpeller::ConvertDlImageToSkImage(
     return;
   }
 
-  auto dimensions = dl_image->GetSize();
+  // Use the size of the texture allocated by the Impeller back end (which may
+  // differ from the original image size).
+  auto dimensions = DlISize(texture->GetSize());
   auto color_type = ToSkColorType(texture->GetTextureDescriptor().format);
 
   if (dimensions.IsEmpty()) {

@@ -13,6 +13,7 @@ import 'dart:ui';
 
 import 'package:path/path.dart' as path;
 import 'package:test/test.dart';
+
 import 'goldens.dart';
 
 Future<Uint8List> readFile(String fileName) async {
@@ -61,36 +62,43 @@ void testParagraphStyle() {
   );
   final ps3 = ParagraphStyle(fontWeight: FontWeight.w700, fontSize: 12.0, height: 123.0);
   final ps4 = ParagraphStyle(fontWeight: FontWeight.w700, fontSize: 12.0, height: kTextHeightNone);
+  final ps5 = ParagraphStyle(hyphens: Hyphens.hidden);
 
   test('ParagraphStyle toString works', () {
     expect(
       ps0.toString(),
       equals(
-        'ParagraphStyle(textAlign: unspecified, textDirection: TextDirection.ltr, fontWeight: unspecified, fontStyle: unspecified, maxLines: unspecified, textHeightBehavior: unspecified, fontFamily: unspecified, fontSize: 14.0, height: unspecified, strutStyle: unspecified, ellipsis: unspecified, locale: unspecified)',
+        'ParagraphStyle(textAlign: unspecified, textDirection: TextDirection.ltr, fontWeight: unspecified, fontStyle: unspecified, maxLines: unspecified, textHeightBehavior: unspecified, fontFamily: unspecified, fontSize: 14.0, height: unspecified, strutStyle: unspecified, ellipsis: unspecified, locale: unspecified, hyphens: unspecified)',
       ),
     );
     expect(
       ps1.toString(),
       equals(
-        'ParagraphStyle(textAlign: unspecified, textDirection: TextDirection.rtl, fontWeight: unspecified, fontStyle: unspecified, maxLines: unspecified, textHeightBehavior: unspecified, fontFamily: unspecified, fontSize: 14.0, height: unspecified, strutStyle: unspecified, ellipsis: unspecified, locale: unspecified)',
+        'ParagraphStyle(textAlign: unspecified, textDirection: TextDirection.rtl, fontWeight: unspecified, fontStyle: unspecified, maxLines: unspecified, textHeightBehavior: unspecified, fontFamily: unspecified, fontSize: 14.0, height: unspecified, strutStyle: unspecified, ellipsis: unspecified, locale: unspecified, hyphens: unspecified)',
       ),
     );
     expect(
       ps2.toString(),
       equals(
-        'ParagraphStyle(textAlign: TextAlign.center, textDirection: unspecified, fontWeight: FontWeight.w800, fontStyle: unspecified, maxLines: unspecified, textHeightBehavior: unspecified, fontFamily: unspecified, fontSize: 10.0, height: 100.0x, strutStyle: unspecified, ellipsis: unspecified, locale: unspecified)',
+        'ParagraphStyle(textAlign: TextAlign.center, textDirection: unspecified, fontWeight: FontWeight.w800, fontStyle: unspecified, maxLines: unspecified, textHeightBehavior: unspecified, fontFamily: unspecified, fontSize: 10.0, height: 100.0x, strutStyle: unspecified, ellipsis: unspecified, locale: unspecified, hyphens: unspecified)',
       ),
     );
     expect(
       ps3.toString(),
       equals(
-        'ParagraphStyle(textAlign: unspecified, textDirection: unspecified, fontWeight: FontWeight.w700, fontStyle: unspecified, maxLines: unspecified, textHeightBehavior: unspecified, fontFamily: unspecified, fontSize: 12.0, height: 123.0x, strutStyle: unspecified, ellipsis: unspecified, locale: unspecified)',
+        'ParagraphStyle(textAlign: unspecified, textDirection: unspecified, fontWeight: FontWeight.w700, fontStyle: unspecified, maxLines: unspecified, textHeightBehavior: unspecified, fontFamily: unspecified, fontSize: 12.0, height: 123.0x, strutStyle: unspecified, ellipsis: unspecified, locale: unspecified, hyphens: unspecified)',
       ),
     );
     expect(
       ps4.toString(),
       equals(
-        'ParagraphStyle(textAlign: unspecified, textDirection: unspecified, fontWeight: FontWeight.w700, fontStyle: unspecified, maxLines: unspecified, textHeightBehavior: unspecified, fontFamily: unspecified, fontSize: 12.0, height: unspecified, strutStyle: unspecified, ellipsis: unspecified, locale: unspecified)',
+        'ParagraphStyle(textAlign: unspecified, textDirection: unspecified, fontWeight: FontWeight.w700, fontStyle: unspecified, maxLines: unspecified, textHeightBehavior: unspecified, fontFamily: unspecified, fontSize: 12.0, height: unspecified, strutStyle: unspecified, ellipsis: unspecified, locale: unspecified, hyphens: unspecified)',
+      ),
+    );
+    expect(
+      ps5.toString(),
+      equals(
+        'ParagraphStyle(textAlign: unspecified, textDirection: unspecified, fontWeight: unspecified, fontStyle: unspecified, maxLines: unspecified, textHeightBehavior: unspecified, fontFamily: unspecified, fontSize: unspecified, height: unspecified, strutStyle: unspecified, ellipsis: unspecified, locale: unspecified, hyphens: Hyphens.hidden)',
       ),
     );
   });
@@ -281,6 +289,32 @@ void testGlyphInfo() {
   });
 }
 
+void testTextDecoration() {
+  test('maskValue returns correct bit mask for predefined decorations', () {
+    expect(TextDecoration.none.maskValue, 0x0);
+    expect(TextDecoration.underline.maskValue, 0x1);
+    expect(TextDecoration.overline.maskValue, 0x2);
+    expect(TextDecoration.lineThrough.maskValue, 0x4);
+  });
+
+  test('maskValue returns combined bit mask for TextDecoration.combine', () {
+    final combined = TextDecoration.combine(<TextDecoration>[
+      TextDecoration.underline,
+      TextDecoration.lineThrough,
+    ]);
+    expect(combined.maskValue, 0x1 | 0x4);
+  });
+
+  test('maskValue returns combined bit mask for all decorations', () {
+    final all = TextDecoration.combine(<TextDecoration>[
+      TextDecoration.underline,
+      TextDecoration.overline,
+      TextDecoration.lineThrough,
+    ]);
+    expect(all.maskValue, 0x1 | 0x2 | 0x4);
+  });
+}
+
 void testLoadFontFromList() {
   test('loadFontFromList will send platform message after font is loaded', () async {
     late String message;
@@ -466,6 +500,7 @@ void main() {
   testTextHeightBehavior();
   testTextRange();
   testGlyphInfo();
+  testTextDecoration();
   testLoadFontFromList();
   testFontFeatureClass();
   testFontVariation();

@@ -191,7 +191,12 @@ class NavigationDrawer extends StatelessWidget {
         child: Column(
           children: <Widget>[
             ?header,
-            Expanded(child: ListView(children: wrappedChildren)),
+            Expanded(
+              child: Material(
+                type: MaterialType.transparency,
+                child: ListView(children: wrappedChildren),
+              ),
+            ),
             ?footer,
           ],
         ),
@@ -263,9 +268,8 @@ class NavigationDrawerDestination extends StatelessWidget {
     final NavigationDrawerThemeData navigationDrawerTheme = NavigationDrawerTheme.of(context);
     final NavigationDrawerThemeData defaults = _NavigationDrawerDefaultsM3(context);
 
-    final Animation<double> animation = _NavigationDrawerDestinationInfo.of(
-      context,
-    ).selectedAnimation;
+    final Animation<double> animation = _NavigationDrawerDestinationInfo.of(context)
+        .selectedAnimation;
 
     return _NavigationDestinationBuilder(
       buildIcon: (BuildContext context) {

@@ -6,11 +6,14 @@ import 'dart:ui'
     show Brightness, DisplayFeature, DisplayFeatureState, DisplayFeatureType, GestureSettings;
 
 import 'package:flutter/gestures.dart';
-import 'package:flutter/material.dart';
+import 'package:flutter/widgets.dart';
 import 'package:flutter_test/flutter_test.dart';
+
+import 'button_tester.dart';
 
 class _MediaQueryAspectCase {
   const _MediaQueryAspectCase(this.method, this.data);
+
   final void Function(BuildContext) method;
   final MediaQueryData data;
 }
@@ -152,6 +155,7 @@ void main() {
     expect(data.accessibleNavigation, false);
     expect(data.invertColors, false);
     expect(data.disableAnimations, false);
+    expect(data.reduceMotion, false);
     expect(data.boldText, false);
     expect(data.highContrast, false);
     expect(data.onOffSwitchLabels, false);
@@ -159,6 +163,7 @@ void main() {
     expect(data.platformBrightness, Brightness.light);
     expect(data.gestureSettings.touchSlop, null);
     expect(data.displayFeatures, isEmpty);
+    expect(data.displayCornerRadii, isNull);
   });
 
   testWidgets('MediaQueryData.fromView uses platformData if provided', (WidgetTester tester) async {
@@ -168,6 +173,7 @@ void main() {
       accessibleNavigation: true,
       invertColors: true,
       disableAnimations: true,
+      reduceMotion: true,
       boldText: true,
       highContrast: true,
       onOffSwitchLabels: true,
@@ -202,6 +208,7 @@ void main() {
     expect(data.accessibleNavigation, platformData.accessibleNavigation);
     expect(data.invertColors, platformData.invertColors);
     expect(data.disableAnimations, platformData.disableAnimations);
+    expect(data.reduceMotion, platformData.reduceMotion);
     expect(data.boldText, platformData.boldText);
     expect(data.highContrast, platformData.highContrast);
     expect(data.onOffSwitchLabels, platformData.onOffSwitchLabels);
@@ -253,6 +260,7 @@ void main() {
         data.disableAnimations,
         tester.platformDispatcher.accessibilityFeatures.disableAnimations,
       );
+      expect(data.reduceMotion, tester.platformDispatcher.accessibilityFeatures.reduceMotion);
       expect(data.boldText, tester.platformDispatcher.accessibilityFeatures.boldText);
       expect(data.highContrast, tester.platformDispatcher.accessibilityFeatures.highContrast);
       expect(
@@ -279,6 +287,7 @@ void main() {
         accessibleNavigation: true,
         invertColors: true,
         disableAnimations: true,
+        reduceMotion: true,
         boldText: true,
         highContrast: true,
         onOffSwitchLabels: true,
@@ -327,6 +336,7 @@ void main() {
       expect(data.accessibleNavigation, platformData.accessibleNavigation);
       expect(data.invertColors, platformData.invertColors);
       expect(data.disableAnimations, platformData.disableAnimations);
+      expect(data.reduceMotion, platformData.reduceMotion);
       expect(data.boldText, platformData.boldText);
       expect(data.highContrast, platformData.highContrast);
       expect(data.onOffSwitchLabels, platformData.onOffSwitchLabels);
@@ -397,6 +407,7 @@ void main() {
         data.disableAnimations,
         tester.platformDispatcher.accessibilityFeatures.disableAnimations,
       );
+      expect(data.reduceMotion, tester.platformDispatcher.accessibilityFeatures.reduceMotion);
       expect(data.boldText, tester.platformDispatcher.accessibilityFeatures.boldText);
       expect(data.highContrast, tester.platformDispatcher.accessibilityFeatures.highContrast);
       expect(
@@ -588,6 +599,7 @@ void main() {
     expect(copied.accessibleNavigation, data.accessibleNavigation);
     expect(copied.invertColors, data.invertColors);
     expect(copied.disableAnimations, data.disableAnimations);
+    expect(copied.reduceMotion, data.reduceMotion);
     expect(copied.boldText, data.boldText);
     expect(copied.highContrast, data.highContrast);
     expect(copied.onOffSwitchLabels, data.onOffSwitchLabels);
@@ -595,6 +607,7 @@ void main() {
     expect(copied.platformBrightness, data.platformBrightness);
     expect(copied.gestureSettings, data.gestureSettings);
     expect(copied.displayFeatures, data.displayFeatures);
+    expect(copied.displayCornerRadii, data.displayCornerRadii);
   });
 
   testWidgets('MediaQuery.copyWith copies specified values', (WidgetTester tester) async {
@@ -629,6 +642,7 @@ void main() {
       accessibleNavigation: true,
       invertColors: true,
       disableAnimations: true,
+      reduceMotion: true,
       boldText: true,
       highContrast: true,
       onOffSwitchLabels: true,
@@ -649,6 +663,7 @@ void main() {
     expect(copied.accessibleNavigation, true);
     expect(copied.invertColors, true);
     expect(copied.disableAnimations, true);
+    expect(copied.reduceMotion, true);
     expect(copied.boldText, true);
     expect(copied.highContrast, true);
     expect(copied.onOffSwitchLabels, true);
@@ -657,6 +672,105 @@ void main() {
     expect(copied.navigationMode, NavigationMode.directional);
     expect(copied.gestureSettings, gestureSettings);
     expect(copied.displayFeatures, customDisplayFeatures);
+  });
+
+  testWidgets('MediaQueryData.applyDisplayCornerRadii applies specified display corner radii', (
+    WidgetTester tester,
+  ) async {
+    const data = MediaQueryData(displayCornerRadii: BorderRadius.all(Radius.circular(33)));
+
+    late MediaQueryData updatedData;
+
+    await tester.pumpWidget(
+      MediaQuery(
+        data: data,
+        child: Builder(
+          builder: (BuildContext context) {
+            return MediaQuery(
+              data: MediaQuery.of(context)
+                  .applyDisplayCornerRadii(const BorderRadius.all(Radius.circular(99))),
+              child: Builder(
+                builder: (BuildContext context) {
+                  updatedData = MediaQuery.of(context);
+                  return Container();
+                },
+              ),
+            );
+          },
+        ),
+      ),
+    );
+
+    expect(updatedData.size, data.size);
+    expect(updatedData.devicePixelRatio, data.devicePixelRatio);
+    expect(updatedData.textScaler, data.textScaler);
+    expect(updatedData.padding, data.padding);
+    expect(updatedData.viewPadding, data.viewPadding);
+    expect(updatedData.viewInsets, data.viewInsets);
+    expect(updatedData.systemGestureInsets, data.systemGestureInsets);
+    expect(updatedData.alwaysUse24HourFormat, data.alwaysUse24HourFormat);
+    expect(updatedData.accessibleNavigation, data.accessibleNavigation);
+    expect(updatedData.invertColors, data.invertColors);
+    expect(updatedData.disableAnimations, data.disableAnimations);
+    expect(updatedData.reduceMotion, data.reduceMotion);
+    expect(updatedData.boldText, data.boldText);
+    expect(updatedData.highContrast, data.highContrast);
+    expect(updatedData.onOffSwitchLabels, data.onOffSwitchLabels);
+    expect(updatedData.supportsAnnounce, data.supportsAnnounce);
+    expect(updatedData.platformBrightness, data.platformBrightness);
+    expect(updatedData.gestureSettings, data.gestureSettings);
+    expect(updatedData.displayFeatures, data.displayFeatures);
+    expect(updatedData.supportsShowingSystemContextMenu, data.supportsShowingSystemContextMenu);
+    expect(updatedData.lineHeightScaleFactorOverride, data.lineHeightScaleFactorOverride);
+    expect(updatedData.letterSpacingOverride, data.letterSpacingOverride);
+    expect(updatedData.wordSpacingOverride, data.wordSpacingOverride);
+    expect(updatedData.paragraphSpacingOverride, data.paragraphSpacingOverride);
+    expect(updatedData.displayCornerRadii, const BorderRadius.all(Radius.circular(99)));
+
+    await tester.pumpWidget(
+      MediaQuery(
+        data: data,
+        child: Builder(
+          builder: (BuildContext context) {
+            return MediaQuery(
+              data: MediaQuery.of(context).applyDisplayCornerRadii(null),
+              child: Builder(
+                builder: (BuildContext context) {
+                  updatedData = MediaQuery.of(context);
+                  return Container();
+                },
+              ),
+            );
+          },
+        ),
+      ),
+    );
+
+    expect(updatedData.size, data.size);
+    expect(updatedData.devicePixelRatio, data.devicePixelRatio);
+    expect(updatedData.textScaler, data.textScaler);
+    expect(updatedData.padding, data.padding);
+    expect(updatedData.viewPadding, data.viewPadding);
+    expect(updatedData.viewInsets, data.viewInsets);
+    expect(updatedData.systemGestureInsets, data.systemGestureInsets);
+    expect(updatedData.alwaysUse24HourFormat, data.alwaysUse24HourFormat);
+    expect(updatedData.accessibleNavigation, data.accessibleNavigation);
+    expect(updatedData.invertColors, data.invertColors);
+    expect(updatedData.disableAnimations, data.disableAnimations);
+    expect(updatedData.reduceMotion, data.reduceMotion);
+    expect(updatedData.boldText, data.boldText);
+    expect(updatedData.highContrast, data.highContrast);
+    expect(updatedData.onOffSwitchLabels, data.onOffSwitchLabels);
+    expect(updatedData.supportsAnnounce, data.supportsAnnounce);
+    expect(updatedData.platformBrightness, data.platformBrightness);
+    expect(updatedData.gestureSettings, data.gestureSettings);
+    expect(updatedData.displayFeatures, data.displayFeatures);
+    expect(updatedData.supportsShowingSystemContextMenu, data.supportsShowingSystemContextMenu);
+    expect(updatedData.lineHeightScaleFactorOverride, data.lineHeightScaleFactorOverride);
+    expect(updatedData.letterSpacingOverride, data.letterSpacingOverride);
+    expect(updatedData.wordSpacingOverride, data.wordSpacingOverride);
+    expect(updatedData.paragraphSpacingOverride, data.paragraphSpacingOverride);
+    expect(updatedData.displayCornerRadii, isNull);
   });
 
   testWidgets('MediaQuery.removePadding removes specified padding', (WidgetTester tester) async {
@@ -688,6 +802,7 @@ void main() {
           accessibleNavigation: true,
           invertColors: true,
           disableAnimations: true,
+          reduceMotion: true,
           boldText: true,
           highContrast: true,
           onOffSwitchLabels: true,
@@ -725,6 +840,7 @@ void main() {
     expect(unpadded.accessibleNavigation, true);
     expect(unpadded.invertColors, true);
     expect(unpadded.disableAnimations, true);
+    expect(unpadded.reduceMotion, true);
     expect(unpadded.boldText, true);
     expect(unpadded.highContrast, true);
     expect(unpadded.onOffSwitchLabels, true);
@@ -764,6 +880,7 @@ void main() {
           accessibleNavigation: true,
           invertColors: true,
           disableAnimations: true,
+          reduceMotion: true,
           boldText: true,
           highContrast: true,
           onOffSwitchLabels: true,
@@ -798,6 +915,7 @@ void main() {
     expect(unpadded.accessibleNavigation, true);
     expect(unpadded.invertColors, true);
     expect(unpadded.disableAnimations, true);
+    expect(unpadded.reduceMotion, true);
     expect(unpadded.boldText, true);
     expect(unpadded.highContrast, true);
     expect(unpadded.onOffSwitchLabels, true);
@@ -837,6 +955,7 @@ void main() {
           accessibleNavigation: true,
           invertColors: true,
           disableAnimations: true,
+          reduceMotion: true,
           boldText: true,
           highContrast: true,
           onOffSwitchLabels: true,
@@ -874,6 +993,7 @@ void main() {
     expect(unpadded.accessibleNavigation, true);
     expect(unpadded.invertColors, true);
     expect(unpadded.disableAnimations, true);
+    expect(unpadded.reduceMotion, true);
     expect(unpadded.boldText, true);
     expect(unpadded.highContrast, true);
     expect(unpadded.onOffSwitchLabels, true);
@@ -913,6 +1033,7 @@ void main() {
           accessibleNavigation: true,
           invertColors: true,
           disableAnimations: true,
+          reduceMotion: true,
           boldText: true,
           highContrast: true,
           onOffSwitchLabels: true,
@@ -947,6 +1068,7 @@ void main() {
     expect(unpadded.accessibleNavigation, true);
     expect(unpadded.invertColors, true);
     expect(unpadded.disableAnimations, true);
+    expect(unpadded.reduceMotion, true);
     expect(unpadded.boldText, true);
     expect(unpadded.highContrast, true);
     expect(unpadded.onOffSwitchLabels, true);
@@ -986,6 +1108,7 @@ void main() {
           accessibleNavigation: true,
           invertColors: true,
           disableAnimations: true,
+          reduceMotion: true,
           boldText: true,
           highContrast: true,
           onOffSwitchLabels: true,
@@ -1023,6 +1146,7 @@ void main() {
     expect(unpadded.accessibleNavigation, true);
     expect(unpadded.invertColors, true);
     expect(unpadded.disableAnimations, true);
+    expect(unpadded.reduceMotion, true);
     expect(unpadded.boldText, true);
     expect(unpadded.highContrast, true);
     expect(unpadded.onOffSwitchLabels, true);
@@ -1062,6 +1186,7 @@ void main() {
           accessibleNavigation: true,
           invertColors: true,
           disableAnimations: true,
+          reduceMotion: true,
           boldText: true,
           highContrast: true,
           onOffSwitchLabels: true,
@@ -1096,6 +1221,7 @@ void main() {
     expect(unpadded.accessibleNavigation, true);
     expect(unpadded.invertColors, true);
     expect(unpadded.disableAnimations, true);
+    expect(unpadded.reduceMotion, true);
     expect(unpadded.boldText, true);
     expect(unpadded.highContrast, true);
     expect(unpadded.onOffSwitchLabels, true);
@@ -1428,6 +1554,7 @@ void main() {
           accessibleNavigation: true,
           invertColors: true,
           disableAnimations: true,
+          reduceMotion: true,
           boldText: true,
           highContrast: true,
           onOffSwitchLabels: true,
@@ -1460,6 +1587,7 @@ void main() {
     expect(subScreenMediaQuery.accessibleNavigation, true);
     expect(subScreenMediaQuery.invertColors, true);
     expect(subScreenMediaQuery.disableAnimations, true);
+    expect(subScreenMediaQuery.reduceMotion, true);
     expect(subScreenMediaQuery.boldText, true);
     expect(subScreenMediaQuery.highContrast, true);
     expect(subScreenMediaQuery.onOffSwitchLabels, true);
@@ -1507,6 +1635,7 @@ void main() {
           accessibleNavigation: true,
           invertColors: true,
           disableAnimations: true,
+          reduceMotion: true,
           boldText: true,
           highContrast: true,
           onOffSwitchLabels: true,
@@ -1545,6 +1674,7 @@ void main() {
     expect(subScreenMediaQuery.accessibleNavigation, true);
     expect(subScreenMediaQuery.invertColors, true);
     expect(subScreenMediaQuery.disableAnimations, true);
+    expect(subScreenMediaQuery.reduceMotion, true);
     expect(subScreenMediaQuery.boldText, true);
     expect(subScreenMediaQuery.highContrast, true);
     expect(subScreenMediaQuery.onOffSwitchLabels, true);
@@ -1559,7 +1689,7 @@ void main() {
       physicalDoubleTapSlop: 100,
       physicalTouchSlop: 100,
     );
-    addTearDown(() => tester.view.resetGestureSettings());
+    addTearDown(tester.view.resetGestureSettings);
 
     expect(
       MediaQueryData.fromView(tester.view).gestureSettings.touchSlop,
@@ -1596,7 +1726,7 @@ void main() {
               children: <Widget>[
                 showSize,
                 showTextScaler,
-                ElevatedButton(
+                TestButton(
                   onPressed: () {
                     setState(() {
                       data = data.copyWith(size: Size(data.size.width + 100, data.size.height));
@@ -1604,7 +1734,7 @@ void main() {
                   },
                   child: const Text('Increase width by 100'),
                 ),
-                ElevatedButton(
+                TestButton(
                   onPressed: () {
                     setState(() {
                       data = data.copyWith(textScaler: TextScaler.noScaling);
@@ -1619,7 +1749,7 @@ void main() {
       },
     );
 
-    await tester.pumpWidget(MaterialApp(home: page));
+    await tester.pumpWidget(TestWidgetsApp(home: page));
     expect(find.text('size: Size(800.0, 600.0)'), findsOneWidget);
     expect(find.text('textScaler: linear (1.1x)'), findsOneWidget);
     expect(sizeBuildCount, 1);
@@ -1662,7 +1792,7 @@ void main() {
             child: ListView(
               children: <Widget>[
                 builder,
-                ElevatedButton(
+                TestButton(
                   onPressed: () {
                     setState(() {
                       data = _MediaQueryAspectVariant.aspect!.data;
@@ -1670,7 +1800,7 @@ void main() {
                   },
                   child: const Text('Change data'),
                 ),
-                ElevatedButton(
+                TestButton(
                   onPressed: () {
                     setState(() {
                       data = data.copyWith();
@@ -1684,7 +1814,7 @@ void main() {
         },
       );
 
-      await tester.pumpWidget(MaterialApp(home: page));
+      await tester.pumpWidget(TestWidgetsApp(home: page));
       expect(buildCount, 1);
 
       await tester.tap(find.text('Copy data'));
@@ -1826,6 +1956,11 @@ void main() {
           MediaQuery.maybeDisableAnimationsOf,
           MediaQueryData(disableAnimations: true),
         ),
+        const _MediaQueryAspectCase(MediaQuery.reduceMotionOf, MediaQueryData(reduceMotion: true)),
+        const _MediaQueryAspectCase(
+          MediaQuery.maybeReduceMotionOf,
+          MediaQueryData(reduceMotion: true),
+        ),
         const _MediaQueryAspectCase(MediaQuery.boldTextOf, MediaQueryData(boldText: true)),
         const _MediaQueryAspectCase(MediaQuery.maybeBoldTextOf, MediaQueryData(boldText: true)),
         const _MediaQueryAspectCase(
@@ -1868,6 +2003,14 @@ void main() {
             ],
           ),
         ),
+        const _MediaQueryAspectCase(
+          MediaQuery.displayCornerRadiiOf,
+          MediaQueryData(displayCornerRadii: BorderRadius.all(Radius.circular(33))),
+        ),
+        const _MediaQueryAspectCase(
+          MediaQuery.maybeDisplayCornerRadiiOf,
+          MediaQueryData(displayCornerRadii: BorderRadius.all(Radius.circular(33))),
+        ),
       ],
     ),
   );
@@ -1903,7 +2046,7 @@ void main() {
               children: <Widget>[
                 showWidth,
                 showHeight,
-                ElevatedButton(
+                TestButton(
                   onPressed: () {
                     setState(() {
                       data = data.copyWith(size: Size(data.size.width + 100, data.size.height));
@@ -1911,7 +2054,7 @@ void main() {
                   },
                   child: const Text('Increase width by 100'),
                 ),
-                ElevatedButton(
+                TestButton(
                   onPressed: () {
                     setState(() {
                       data = data.copyWith(size: Size(data.size.width, data.size.height + 100));
@@ -1926,7 +2069,7 @@ void main() {
       },
     );
 
-    await tester.pumpWidget(MaterialApp(home: page));
+    await tester.pumpWidget(TestWidgetsApp(home: page));
     expect(find.text('width: 800.0'), findsOneWidget);
     expect(find.text('height: 600.0'), findsOneWidget);
     expect(widthBuildCount, 1);

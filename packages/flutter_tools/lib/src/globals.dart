@@ -51,7 +51,6 @@ import 'persistent_tool_state.dart';
 import 'pre_run_validator.dart';
 import 'project.dart';
 import 'reporting/crash_reporting.dart';
-import 'reporting/reporting.dart';
 import 'runner/local_engine.dart';
 import 'version.dart';
 
@@ -78,7 +77,6 @@ OhosSdk? get ohosSdk => context.get<OhosSdk>();
 HmosSdk? get hmosSdk => context.get<HmosSdk>();
 HarmonySdk? get harmonySdk => context.get<HarmonySdk>();
 FlutterVersion get flutterVersion => context.get<FlutterVersion>()!;
-Usage get flutterUsage => context.get<Usage>()!;
 XcodeProjectInterpreter? get xcodeProjectInterpreter => context.get<XcodeProjectInterpreter>();
 XCDevice? get xcdevice => context.get<XCDevice>();
 Xcode? get xcode => context.get<Xcode>();
@@ -278,7 +276,6 @@ LocalFileSystem get localFileSystem =>
 
 /// Gradle utils in the current [AppContext].
 GradleUtils? get gradleUtils => context.get<GradleUtils>();
-
 HvigorUtils? get hvigorUtils => context.get<HvigorUtils>();
 
 CocoaPods? get cocoaPods => context.get<CocoaPods>();
@@ -292,11 +289,6 @@ CustomDevicesConfig get customDevicesConfig => context.get<CustomDevicesConfig>(
 
 PreRunValidator get preRunValidator =>
     context.get<PreRunValidator>() ?? const NoOpPreRunValidator();
-
-// Used to build RegExp instances which can detect the VM service message.
-final kVMServiceMessageRegExp = RegExp(
-  r'The Dart VM service is listening on ((http|//)[a-zA-Z0-9:/=_\-\.\[\]]+)',
-);
 
 /// Contains information about the JRE/JDK to use for Java-dependent operations.
 ///

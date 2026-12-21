@@ -2,8 +2,8 @@
 // Use of this source code is governed by a BSD-style license that can be
 // found in the LICENSE file.
 
-import 'package:flutter/material.dart';
 import 'package:flutter_test/flutter_test.dart';
+import 'package:material_ui/material_ui.dart';
 import 'package:widget_preview_scaffold/src/dtd/dtd_services.dart';
 import 'package:widget_preview_scaffold/src/dtd/editor_service.dart';
 import 'package:widget_preview_scaffold/src/widget_preview.dart';
@@ -147,4 +147,56 @@ class FakeWidgetPreviewScaffoldController
          dtdServicesOverride:
              dtdServicesOverride ?? FakeWidgetPreviewScaffoldDtdServices(),
        );
+
+  @override
+  final ValueNotifier<String> searchQueryListenable = ValueNotifier<String>('');
+
+  @override
+  void updateSearchQuery(String query) {
+    searchQueryListenable.value = query;
+  }
+
+  @override
+  final ValueNotifier<bool> searchByGroupNameListenable = ValueNotifier<bool>(
+    true,
+  );
+
+  @override
+  bool toggleSearchByGroupName() {
+    searchByGroupNameListenable.value = !searchByGroupNameListenable.value;
+    return true;
+  }
+
+  @override
+  final ValueNotifier<bool> searchByPreviewNameListenable = ValueNotifier<bool>(
+    true,
+  );
+
+  @override
+  bool toggleSearchByPreviewName() {
+    searchByPreviewNameListenable.value = !searchByPreviewNameListenable.value;
+    return true;
+  }
+
+  @override
+  final ValueNotifier<bool> searchByContainingScriptListenable =
+      ValueNotifier<bool>(true);
+
+  @override
+  bool toggleSearchByContainingScript() {
+    searchByContainingScriptListenable.value =
+        !searchByContainingScriptListenable.value;
+    return true;
+  }
+
+  @override
+  final ValueNotifier<bool> searchByContainingPackageListenable =
+      ValueNotifier<bool>(true);
+
+  @override
+  bool toggleSearchByContainingPackage() {
+    searchByContainingPackageListenable.value =
+        !searchByContainingPackageListenable.value;
+    return true;
+  }
 }

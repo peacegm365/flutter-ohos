@@ -7,12 +7,12 @@ import 'dart:ui' as ui;
 import 'dart:ui_web' as ui_web;
 
 import 'package:flutter/foundation.dart';
-import 'package:flutter/material.dart' hide NetworkImage;
 import 'package:flutter/rendering.dart';
 import 'package:flutter/src/painting/_network_image_web.dart' hide NetworkImage;
 import 'package:flutter/src/painting/_web_image_info_web.dart';
 import 'package:flutter/src/web.dart' as web_shim;
 import 'package:flutter/src/widgets/_web_image_web.dart';
+import 'package:flutter/widgets.dart' hide NetworkImage;
 import 'package:flutter_test/flutter_test.dart';
 import 'package:web/web.dart' as web;
 
@@ -123,30 +123,14 @@ void runTests() {
     };
 
     final networkImage = NetworkImage(_uniqueUrl(tester.testDescription));
-    ImageInfo? imageInfo;
     Object? recordedError;
-    Completer<void>? imageCompleter;
-    await tester.runAsync(() async {
-      imageCompleter = Completer<void>();
-      final ImageStream stream = networkImage.resolve(ImageConfiguration.empty);
-      stream.addListener(
-        ImageStreamListener(
-          (ImageInfo info, bool isSync) {
-            imageInfo = info;
-            imageCompleter!.complete();
-          },
-          onError: (Object error, StackTrace? stackTrace) {
-            recordedError = error;
-            imageCompleter!.complete();
-          },
-        ),
-      );
-    });
-    await tester.runAsync(() async {
-      await imageCompleter!.future;
-    });
+    await precacheTestImage(
+      networkImage,
+      onError: (Object error, StackTrace? stackTrace) {
+        recordedError = error;
+      },
+    );
     expect(recordedError, isNotNull);
-    expect(imageInfo, isNull);
   });
 
   testWidgets('When strategy is .fallback, emits a WebImageInfo if the image is cross-origin', (
@@ -494,9 +478,8 @@ void runTests() {
       final image = WebImageInfo(testImg.getMock() as web_shim.HTMLImageElement);
       await tester.pumpWidget(
         Center(
-          child: SizedBox(
-            width: 300,
-            height: 300,
+          child: SizedBox.square(
+            dimension: 300.0,
             child: RawWebImage(image: image, fit: BoxFit.contain),
           ),
         ),
@@ -522,9 +505,8 @@ void runTests() {
       await tester.pumpWidget(
         RepaintBoundary(
           child: Center(
-            child: SizedBox(
-              width: 300,
-              height: 300,
+            child: SizedBox.square(
+              dimension: 300.0,
               child: RawWebImage(image: image, fit: BoxFit.cover, alignment: Alignment.bottomRight),
             ),
           ),
@@ -593,9 +575,8 @@ void runTests() {
       final image = WebImageInfo(testImg.getMock() as web_shim.HTMLImageElement);
       await tester.pumpWidget(
         Center(
-          child: SizedBox(
-            width: 300,
-            height: 300,
+          child: SizedBox.square(
+            dimension: 300.0,
             child: RawWebImage(image: image, fit: BoxFit.contain, alignment: Alignment.topLeft),
           ),
         ),
@@ -608,9 +589,8 @@ void runTests() {
 
       await tester.pumpWidget(
         Center(
-          child: SizedBox(
-            width: 300,
-            height: 300,
+          child: SizedBox.square(
+            dimension: 300.0,
             child: RawWebImage(image: image, fit: BoxFit.contain, alignment: Alignment.bottomRight),
           ),
         ),

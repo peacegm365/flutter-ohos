@@ -40,6 +40,8 @@ Being in the GitHub "flutter-hackers" group gives you the following:
 
 * PRs will run their tests slightly faster.
 
+* Exemption from the 2 concurrent open pull request limit on public Flutter repositories.
+
 Being in the Discord "team" group gives you the following:
 
 * The ability to talk without rate-limiting on the #hackers-* channels.
@@ -103,7 +105,9 @@ This repository is also [mirrored on GitHub.](https://github.com/google/skia-bui
 
 # fcontrib.org accounts
 
-If you are a team member who wants to share design docs (see [Chat](Chat.md)) but you don't want to use your own personal account, you can ask a Flutter admin for an fcontrib.org account. Ping @Hixie or another admin in the #server-support channel on Discord.
+Historically, team members authoring design docs as Google Docs needed non-corporate accounts to share them publicly. Because design documents and RFCs are hosted in the [flutter/rfc](https://github.com/flutter/rfc) repository using standard GitHub accounts (see [Design Documents](Design-Documents.md)), `fcontrib.org` accounts are not used for design work.
+
+If a team member requires access to Flutter Google Workspace resources without using a personal account, an admin can provision an `fcontrib.org` account upon request in the #server-support channel on Discord.
 
 ## Process
 
@@ -125,7 +129,10 @@ We currently have the following review teams:
 * [`android-reviewers`](https://github.com/orgs/flutter/teams/android-reviewers): for folks working on the Android port of Flutter; use `#hackers-android` for discussions.
 * [`devtools-reviewers`](https://github.com/orgs/flutter/teams/devtools-reviewers): for the [devtools](https://github.com/flutter/devtools) repo; use `#hackers-devexp` for discussions.
 * [`ios-reviewers`](https://github.com/orgs/flutter/teams/ios-reviewers): for folks working on the iOS port of Flutter; use `#hackers-ios` for discussions.
+* [`linux-reviewers`](https://github.com/orgs/flutter/teams/linux-reviewers): for folks working on the Linux port of Flutter; use `#hackers-desktop` for discussions.
+* [`macos-reviewers`](https://github.com/orgs/flutter/teams/macos-reviewers): for folks working on the macOS port of Flutter; use `#hackers-desktop` for discussions.
 * [`website-reviewers`](https://github.com/orgs/flutter/teams/website-reviewers): for folks working on www.flutter.dev and docs.flutter.dev; use `#hackers-devrel` for discussions.
+* [`windows-reviewers`](https://github.com/orgs/flutter/teams/windows-reviewers): for folks working on the Windows port of Flutter; use `#hackers-desktop` for discussions.
 
 To create a new team, contact @github-admin on Discord. You will also need to create a `CODEOWNERS` file to actually trigger the review assignment.
 

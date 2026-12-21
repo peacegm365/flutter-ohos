@@ -18,7 +18,6 @@ import 'base/process.dart';
 import 'cache.dart';
 import 'dart/package_map.dart';
 import 'dart/pub.dart';
-import 'desktop_compiler_artifacts.dart';
 import 'globals.dart' as globals;
 import 'project.dart';
 
@@ -30,20 +29,17 @@ class FlutterCache extends Cache {
     required Platform platform,
     required super.osUtils,
     required FlutterProjectFactory projectFactory,
+    super.stdio,
   }) : super(logger: logger, platform: platform, artifacts: <ArtifactSet>[]) {
     registerArtifact(MaterialFonts(this));
     registerArtifact(GradleWrapper(this));
     registerArtifact(AndroidGenSnapshotArtifacts(this, platform: platform));
     registerArtifact(AndroidInternalBuildArtifacts(this));
     registerArtifact(IOSEngineArtifacts(this, platform: platform));
-    registerArtifact(OHOSGenSnapshotArtifacts(this, platform: platform));
-    registerArtifact(OHOSInternalBuildArtifacts(this));
     registerArtifact(FlutterWebSdk(this));
     registerArtifact(FlutterEngineStamp(this, logger));
     registerArtifact(LegacyCanvasKitRemover(this));
-    registerArtifact(FlutterSdk(this));
-    registerArtifact(FlutterSdkOhos(this, platform: platform));
-    registerArtifact(DesktopCompilerArtifacts(this, platform: platform));
+    registerArtifact(FlutterSdk(this, platform: platform));
     registerArtifact(WindowsEngineArtifacts(this, platform: platform));
     registerArtifact(MacOSEngineArtifacts(this, platform: platform));
     registerArtifact(LinuxEngineArtifacts(this, platform: platform));
@@ -76,15 +72,11 @@ class FlutterCache extends Cache {
 class PubDependencies extends ArtifactSet {
   PubDependencies({
     // Needs to be lazy to avoid reading from the cache before the root is initialized.
-    required String Function() flutterRoot,
-    required Logger logger,
-    required Pub Function() pub,
-    required FlutterProjectFactory projectFactory,
-  }) : _logger = logger,
-       _flutterRoot = flutterRoot,
-       _pub = pub,
-       _projectFactory = projectFactory,
-       super(DevelopmentArtifact.universal);
+    required this._flutterRoot,
+    required this._logger,
+    required this._pub,
+    required this._projectFactory,
+  }) : super(DevelopmentArtifact.universal);
 
   final String Function() _flutterRoot;
   final Logger _logger;
@@ -148,17 +140,16 @@ class MaterialFonts extends CachedArtifact {
   MaterialFonts(Cache cache) : super('material_fonts', cache, DevelopmentArtifact.universal);
 
   @override
+  String get displayName => 'Material Fonts';
+
+  @override
   Future<void> updateInner(
     ArtifactUpdater artifactUpdater,
     FileSystem fileSystem,
     OperatingSystemUtils operatingSystemUtils,
   ) async {
     final Uri archiveUri = _toStorageUri(version!);
-    return artifactUpdater.downloadZipArchive(
-      'Downloading Material fonts...',
-      archiveUri,
-      location,
-    );
+    return artifactUpdater.downloadZipArchive(displayName, archiveUri, location);
   }
 
   Uri _toStorageUri(String path) => Uri.parse('${cache.storageBaseUrl}/$path');
@@ -172,10 +163,13 @@ class FlutterWebSdk extends CachedArtifact {
   FlutterWebSdk(Cache cache) : super('flutter_web_sdk', cache, DevelopmentArtifact.web);
 
   @override
+  String get displayName => 'Web SDK';
+
+  @override
   Directory get location => cache.getWebSdkDirectory();
 
   @override
-  String get version => '3.41.10-ohos-0.0.2-beta.operit.2';
+  String? get version => cache.engineRevision;
 
   @override
   Future<void> updateInner(
@@ -184,10 +178,10 @@ class FlutterWebSdk extends CachedArtifact {
     OperatingSystemUtils operatingSystemUtils,
   ) async {
     final Uri url = Uri.parse(
-      'https://github.com/AAswordman/flutter-ohos/releases/download/$version/flutter-web-sdk.zip',
+      '${cache.storageBaseUrl}/flutter_infra_release/flutter/$version/flutter-web-sdk.zip',
     );
     ErrorHandlingFileSystem.deleteIfExists(location, recursive: true);
-    await artifactUpdater.downloadZipArchive('Downloading Web SDK...', url, location);
+    await artifactUpdater.downloadZipArchive(displayName, url, location);
   }
 }
 
@@ -199,6 +193,9 @@ class FlutterEngineStamp extends CachedArtifact {
     : super('engine_stamp', cache, DevelopmentArtifact.informative);
 
   final Logger logger;
+
+  @override
+  String get displayName => 'Engine Information';
 
   @override
   Directory get location => cache.getRoot();
@@ -215,7 +212,7 @@ class FlutterEngineStamp extends CachedArtifact {
     final Uri url = Uri.parse(
       '${cache.storageBaseUrl}/flutter_infra_release/flutter/$version/engine_stamp.json',
     );
-    await artifactUpdater.downloadFile('Downloading engine information...', url, location);
+    await artifactUpdater.downloadFile(displayName, url, location);
   }
 }
 
@@ -236,7 +233,7 @@ class LegacyCanvasKitRemover extends ArtifactSet {
 
   @override
   Future<bool> isUpToDate(FileSystem fileSystem) async =>
-      !(await _getLegacyCanvasKitDirectory(fileSystem).exists());
+      !_getLegacyCanvasKitDirectory(fileSystem).existsSync();
 
   @override
   Future<void> update(
@@ -250,38 +247,24 @@ class LegacyCanvasKitRemover extends ArtifactSet {
 
 /// A cached artifact containing the dart:ui source code.
 class FlutterSdk extends EngineCachedArtifact {
-  FlutterSdk(Cache cache) : super('flutter_sdk', cache, DevelopmentArtifact.universal);
+  FlutterSdk(Cache cache, {required this._platform})
+    : super('flutter_sdk', cache, DevelopmentArtifact.universal);
+
+  final Platform _platform;
+
+  @override
+  String get displayName => 'Flutter SDK';
 
   @override
   List<String> getPackageDirs() => const <String>['sky_engine', 'flutter_gpu'];
 
   @override
   List<List<String>> getBinaryDirs() {
+    // Linux and Windows both support arm64 and x64.
+    final String arch = cache.getHostPlatformArchName();
     return <List<String>>[
       <String>['common', 'flutter_patched_sdk.zip'],
       <String>['common', 'flutter_patched_sdk_product.zip'],
-    ];
-  }
-
-  @override
-  List<String> getLicenseDirs() => const <String>[];
-}
-
-class FlutterSdkOhos extends EngineCachedArtifact {
-  FlutterSdkOhos(Cache cache, {required Platform platform})
-    : _platform = platform,
-      super('flutter_sdk_ohos', cache, DevelopmentArtifact.universal);
-
-  final Platform _platform;
-
-  @override
-  List<String> getPackageDirs() => const <String>[];
-
-  @override
-  List<List<String>> getBinaryDirs() {
-    // Currently only Linux supports both arm64 and x64.
-    final String arch = cache.getHostPlatformArchName();
-    return <List<String>>[
       if (cache.includeAllPlatforms) ...<List<String>>[
         <String>['windows-$arch', 'windows-$arch/artifacts.zip'],
         <String>['linux-$arch', 'linux-$arch/artifacts.zip'],
@@ -297,20 +280,16 @@ class FlutterSdkOhos extends EngineCachedArtifact {
 
   @override
   List<String> getLicenseDirs() => const <String>[];
-
-  @override
-  String get storageBaseUrl => cache.ohosStorageBaseUrl;
-
-  @override
-  String? get version => cache.getVersionFor('engine.ohos');
 }
 
 class MacOSEngineArtifacts extends EngineCachedArtifact {
-  MacOSEngineArtifacts(Cache cache, {required Platform platform})
-    : _platform = platform,
-      super('macos-sdk', cache, DevelopmentArtifact.macOS);
+  MacOSEngineArtifacts(Cache cache, {required this._platform})
+    : super('macos-sdk', cache, DevelopmentArtifact.macOS);
 
   final Platform _platform;
+
+  @override
+  String get displayName => 'MacOS SDK';
 
   @override
   List<String> getPackageDirs() => const <String>[];
@@ -329,123 +308,69 @@ class MacOSEngineArtifacts extends EngineCachedArtifact {
 
 /// Artifacts required for desktop Windows builds.
 class WindowsEngineArtifacts extends EngineCachedArtifact {
-  /// Selects desktop binaries published from this fork's native composition build.
-  WindowsEngineArtifacts(Cache cache, {required Platform platform})
-    : _platform = platform,
-      super('windows-sdk', cache, DevelopmentArtifact.windows);
+  WindowsEngineArtifacts(Cache cache, {required this._platform})
+    : super('windows-sdk', cache, DevelopmentArtifact.windows);
 
   final Platform _platform;
 
-  /// Uses an independent stamp so official desktop binaries cannot satisfy this cache.
   @override
-  String get version => '3.41.10-ohos-0.0.2-beta.operit.14';
+  String get displayName => 'Windows SDK';
 
-  /// Desktop archives do not contain Dart packages.
   @override
   List<String> getPackageDirs() => const <String>[];
 
-  /// Maps each Windows runtime mode to the fork's release asset.
   @override
   List<List<String>> getBinaryDirs() {
     if (_platform.isWindows || ignorePlatformFiltering) {
       final String arch = cache.getHostPlatformArchName();
-      return <List<String>>[
-        <String>['windows-$arch', 'windows-$arch-debug.zip'],
-        <String>['windows-$arch-profile', 'windows-$arch-profile.zip'],
-        <String>['windows-$arch-release', 'windows-$arch-release.zip'],
-      ];
+      return _getWindowsDesktopBinaryDirs(arch);
     }
     return const <List<String>>[];
   }
 
-  /// Each published archive carries the engine license.
   @override
   List<String> getLicenseDirs() => const <String>[];
-
-  /// Downloads only the matching native-composition engine release.
-  @override
-  Future<void> updateInner(
-    ArtifactUpdater artifactUpdater,
-    FileSystem fileSystem,
-    OperatingSystemUtils operatingSystemUtils,
-  ) async {
-    final base = 'https://github.com/AAswordman/flutter-ohos/releases/download/$version/';
-    for (final List<String> binary in getBinaryDirs()) {
-      final Directory directory = fileSystem.directory(
-        fileSystem.path.join(location.path, binary[0]),
-      );
-      await artifactUpdater.downloadZipArchive(
-        'Downloading native composition ${binary[0]}...',
-        Uri.parse('$base${binary[1]}'),
-        directory,
-      );
-    }
-  }
 }
 
 /// Artifacts required for desktop Linux builds.
 class LinuxEngineArtifacts extends EngineCachedArtifact {
-  /// Selects Linux binaries with the ordered native-view composition contract.
-  LinuxEngineArtifacts(Cache cache, {required Platform platform})
-    : _platform = platform,
-      super('linux-sdk', cache, DevelopmentArtifact.linux);
+  LinuxEngineArtifacts(Cache cache, {required this._platform})
+    : super('linux-sdk', cache, DevelopmentArtifact.linux);
 
   final Platform _platform;
 
-  /// Invalidates official engine caches when this custom engine is installed.
   @override
-  String get version => '3.41.10-ohos-0.0.2-beta.operit.12';
+  String get displayName => 'Linux SDK';
 
-  /// Desktop engine archives contain no Dart packages.
   @override
   List<String> getPackageDirs() => const <String>[];
 
-  /// Maps each Linux runtime mode to its matching fork release archive.
   @override
   List<List<String>> getBinaryDirs() {
     if (_platform.isLinux || ignorePlatformFiltering) {
       final String arch = cache.getHostPlatformArchName();
       return <List<String>>[
-        <String>['linux-$arch', 'linux-$arch-debug.zip'],
-        <String>['linux-$arch-profile', 'linux-$arch-profile.zip'],
-        <String>['linux-$arch-release', 'linux-$arch-release.zip'],
+        <String>['linux-$arch', 'linux-$arch-debug/linux-$arch-flutter-gtk.zip'],
+        <String>['linux-$arch-profile', 'linux-$arch-profile/linux-$arch-flutter-gtk.zip'],
+        <String>['linux-$arch-release', 'linux-$arch-release/linux-$arch-flutter-gtk.zip'],
       ];
     }
     return const <List<String>>[];
   }
 
-  /// Each archive includes the license generated by the engine build.
   @override
   List<String> getLicenseDirs() => const <String>[];
-
-  /// Downloads the exact Linux engine release required by the native host API.
-  @override
-  Future<void> updateInner(
-    ArtifactUpdater artifactUpdater,
-    FileSystem fileSystem,
-    OperatingSystemUtils operatingSystemUtils,
-  ) async {
-    final base = 'https://github.com/AAswordman/flutter-ohos/releases/download/$version/';
-    for (final List<String> binary in getBinaryDirs()) {
-      final Directory directory = fileSystem.directory(
-        fileSystem.path.join(location.path, binary[0]),
-      );
-      await artifactUpdater.downloadZipArchive(
-        'Downloading native composition ${binary[0]}...',
-        Uri.parse('$base${binary[1]}'),
-        directory,
-      );
-    }
-  }
 }
 
 /// The artifact used to generate snapshots for Android builds.
 class AndroidGenSnapshotArtifacts extends EngineCachedArtifact {
-  AndroidGenSnapshotArtifacts(Cache cache, {required Platform platform})
-    : _platform = platform,
-      super('android-sdk', cache, DevelopmentArtifact.androidGenSnapshot);
+  AndroidGenSnapshotArtifacts(Cache cache, {required this._platform})
+    : super('android-sdk', cache, DevelopmentArtifact.androidGenSnapshot);
 
   final Platform _platform;
+
+  @override
+  String get displayName => 'Android SDK';
 
   @override
   List<String> getPackageDirs() => const <String>[];
@@ -479,10 +404,8 @@ class AndroidGenSnapshotArtifacts extends EngineCachedArtifact {
 ///
 /// Set [Java] to `null` to indicate that no Java/JDK installation could be found.
 class AndroidMavenArtifacts extends ArtifactSet {
-  AndroidMavenArtifacts(this.cache, {required Java? java, required Platform platform})
-    : _java = java,
-      _platform = platform,
-      super(DevelopmentArtifact.androidMaven);
+  AndroidMavenArtifacts(this.cache, {required this._java, required this._platform})
+    : super(DevelopmentArtifact.androidMaven);
 
   final Java? _java;
   final Platform _platform;
@@ -552,6 +475,9 @@ class AndroidInternalBuildArtifacts extends EngineCachedArtifact {
     : super('android-internal-build-artifacts', cache, DevelopmentArtifact.androidInternalBuild);
 
   @override
+  String get displayName => 'Android Internal Build Artifacts';
+
+  @override
   List<String> getPackageDirs() => const <String>[];
 
   @override
@@ -566,167 +492,30 @@ class AndroidInternalBuildArtifacts extends EngineCachedArtifact {
 }
 
 class IOSEngineArtifacts extends EngineCachedArtifact {
-  IOSEngineArtifacts(Cache cache, {required Platform platform})
-    : _platform = platform,
-      super('ios-sdk', cache, DevelopmentArtifact.iOS);
+  IOSEngineArtifacts(Cache cache, {required this._platform})
+    : super('ios-sdk', cache, DevelopmentArtifact.iOS);
 
   final Platform _platform;
 
   @override
-  String get version => '3.41.10-ohos-0.0.2-beta.operit.5';
+  String get displayName => 'iOS SDK';
 
   @override
   List<List<String>> getBinaryDirs() {
+    return <List<String>>[if (_platform.isMacOS || ignorePlatformFiltering) ..._iosBinaryDirs];
+  }
+
+  @override
+  List<String> getLicenseDirs() {
     if (_platform.isMacOS || ignorePlatformFiltering) {
-      return const <List<String>>[
-        <String>['ios', 'ios-debug.zip'],
-        <String>['ios-profile', 'ios-profile.zip'],
-        <String>['ios-release', 'ios-release.zip'],
-      ];
+      return const <String>['ios', 'ios-profile', 'ios-release'];
     }
-    return const <List<String>>[];
-  }
-
-  /// Each archive includes the license generated by the engine build.
-  @override
-  List<String> getLicenseDirs() => const <String>[];
-
-  @override
-  List<String> getPackageDirs() => const <String>[];
-
-  @override
-  Future<bool> checkForArtifacts(String? engineVersion) async {
-    final base = 'https://github.com/AAswordman/flutter-ohos/releases/download/$version/';
-    for (final List<String> binary in getBinaryDirs()) {
-      if (!await cache.doesRemoteExist(
-        'Checking iOS engine ${binary[0]} is available...',
-        Uri.parse('$base${binary[1]}'),
-      )) {
-        return false;
-      }
-    }
-    return true;
+    return const <String>[];
   }
 
   @override
-  Future<void> updateInner(
-    ArtifactUpdater artifactUpdater,
-    FileSystem fileSystem,
-    OperatingSystemUtils operatingSystemUtils,
-  ) async {
-    final base = 'https://github.com/AAswordman/flutter-ohos/releases/download/$version/';
-    for (final List<String> binary in getBinaryDirs()) {
-      final Directory directory = fileSystem.directory(
-        fileSystem.path.join(location.path, binary[0]),
-      );
-      await artifactUpdater.downloadZipArchive(
-        'Downloading iOS engine ${binary[0]}...',
-        Uri.parse('$base${binary[1]}'),
-        directory,
-      );
-    }
-  }
-}
-
-/// The artifact used to generate snapshots for Ohos builds.
-class OHOSGenSnapshotArtifacts extends EngineCachedArtifact {
-  OHOSGenSnapshotArtifacts(Cache cache, {required Platform platform})
-    : _platform = platform,
-      super('ohos-sdk', cache, DevelopmentArtifact.ohosGenSnapshot);
-
-  final Platform _platform;
-
-  @override
-  List<String> getPackageDirs() => const <String>[];
-
-  @override
-  List<List<String>> getBinaryDirs() {
-    return <List<String>>[
-      if (cache.includeAllPlatforms) ...<List<String>>[
-        ..._osxBinaryDirsForOhos,
-        ..._linuxBinaryDirsForOhos,
-        ..._windowsBinaryDirsForOhos,
-        ..._dartSdks,
-      ] else if (_platform.isWindows)
-        ..._windowsBinaryDirsForOhos
-      else if (_platform.isMacOS)
-        ..._osxBinaryDirsForOhos
-      else if (_platform.isLinux)
-        ..._linuxBinaryDirsForOhos,
-    ];
-  }
-
-  @override
-  List<String> getLicenseDirs() {
+  List<String> getPackageDirs() {
     return <String>[];
-  }
-
-  @override
-  String? get version => cache.getVersionFor('engine.ohos');
-
-  @override
-  String get storageBaseUrl => cache.ohosStorageBaseUrl;
-}
-
-class OHOSInternalBuildArtifacts extends EngineCachedArtifact {
-  OHOSInternalBuildArtifacts(Cache cache)
-    : super('ohos-internal-build-artifacts', cache, DevelopmentArtifact.ohosInternalBuild);
-
-  @override
-  List<String> getPackageDirs() => const <String>[];
-
-  @override
-  List<List<String>> getBinaryDirs() {
-    return _ohosBinaryDirs;
-  }
-
-  @override
-  List<String> getLicenseDirs() {
-    return <String>[];
-  }
-
-  @override
-  String get storageBaseUrl => cache.ohosStorageBaseUrl;
-
-  @override
-  String? get version => cache.getVersionFor('engine.ohos.har');
-
-  /// Resolves native engine artifacts from the fork's versioned release assets.
-  Uri _releaseAsset(String cacheDirectory) {
-    return Uri.parse(
-      'https://github.com/AAswordman/flutter-ohos/releases/download/'
-      '$version/$cacheDirectory-artifacts.zip',
-    );
-  }
-
-  /// Checks every native target against the same published engine version.
-  @override
-  Future<bool> checkForArtifacts(String? engineVersion) async {
-    for (final List<String> binary in getBinaryDirs()) {
-      if (!await cache.doesRemoteExist(
-        'Checking OHOS engine ${binary[0]} is available...',
-        _releaseAsset(binary[0]),
-      )) {
-        return false;
-      }
-    }
-    return true;
-  }
-
-  /// Installs matching native libraries and ArkUI embedding code together.
-  @override
-  Future<void> updateInner(
-    ArtifactUpdater artifactUpdater,
-    FileSystem fileSystem,
-    OperatingSystemUtils operatingSystemUtils,
-  ) async {
-    for (final List<String> binary in getBinaryDirs()) {
-      await artifactUpdater.downloadZipArchive(
-        'Downloading OHOS engine ${binary[0]}...',
-        _releaseAsset(binary[0]),
-        fileSystem.directory(fileSystem.path.join(location.path, binary[0])),
-      );
-    }
   }
 }
 
@@ -736,6 +525,9 @@ class OHOSInternalBuildArtifacts extends EngineCachedArtifact {
 /// the ensurePlatformSpecificTooling logic.
 class GradleWrapper extends CachedArtifact {
   GradleWrapper(Cache cache) : super('gradle_wrapper', cache, DevelopmentArtifact.universal);
+
+  @override
+  String get displayName => 'Gradle Wrapper';
 
   List<String> get _gradleScripts => <String>['gradlew', 'gradlew.bat'];
 
@@ -748,11 +540,7 @@ class GradleWrapper extends CachedArtifact {
     OperatingSystemUtils operatingSystemUtils,
   ) async {
     final Uri archiveUri = _toStorageUri(version!);
-    await artifactUpdater.downloadZippedTarball(
-      'Downloading Gradle Wrapper...',
-      archiveUri,
-      location,
-    );
+    await artifactUpdater.downloadZippedTarball(displayName, archiveUri, location);
     // Delete property file, allowing templates to provide it.
     // Remove NOTICE file. Should not be part of the template.
     final File propertiesFile = fileSystem.file(
@@ -797,25 +585,26 @@ abstract class _FuchsiaSDKArtifacts extends CachedArtifact {
   final String _path;
 
   @override
+  String get displayName => 'Fuchsia SDK';
+
+  @override
   Directory get location => cache.getArtifactDirectory('fuchsia');
 
   Future<void> _doUpdate(ArtifactUpdater artifactUpdater) {
     final url = '${cache.cipdBaseUrl}/$_path/+/$version';
-    return artifactUpdater.downloadZipArchive(
-      'Downloading package fuchsia SDK...',
-      Uri.parse(url),
-      location,
-    );
+    return artifactUpdater.downloadZipArchive(displayName, Uri.parse(url), location);
   }
 }
 
 /// The pre-built flutter runner for Fuchsia development.
 class FlutterRunnerSDKArtifacts extends CachedArtifact {
-  FlutterRunnerSDKArtifacts(Cache cache, {required Platform platform})
-    : _platform = platform,
-      super('flutter_runner', cache, DevelopmentArtifact.flutterRunner);
+  FlutterRunnerSDKArtifacts(Cache cache, {required this._platform})
+    : super('flutter_runner', cache, DevelopmentArtifact.flutterRunner);
 
   final Platform _platform;
+
+  @override
+  String get displayName => 'Flutter Runner';
 
   @override
   Directory get location => cache.getArtifactDirectory('flutter_runner');
@@ -836,11 +625,7 @@ class FlutterRunnerSDKArtifacts extends CachedArtifact {
     //   engine/src/flutter/tools/fuchsia/build_fuchsia_artifacts.py
     //   engine/src/flutter/tools/fuchsia/merge_and_upload_debug_symbols.py
     final url = '${cache.cipdBaseUrl}/flutter/fuchsia/+/content_aware_hash:$version';
-    await artifactUpdater.downloadZipArchive(
-      'Downloading package flutter runner...',
-      Uri.parse(url),
-      location,
-    );
+    await artifactUpdater.downloadZipArchive(displayName, Uri.parse(url), location);
   }
 }
 
@@ -873,14 +658,19 @@ class CipdArchiveResolver extends VersionedPackageResolver {
 class FlutterRunnerDebugSymbols extends CachedArtifact {
   FlutterRunnerDebugSymbols(
     Cache cache, {
-    required Platform platform,
+    required this._platform,
     VersionedPackageResolver? packageResolver,
-  }) : _platform = platform,
-       packageResolver = packageResolver ?? CipdArchiveResolver(cache),
+  }) : packageResolver = packageResolver ?? CipdArchiveResolver(cache),
        super('flutter_runner_debug_symbols', cache, DevelopmentArtifact.flutterRunner);
 
   final VersionedPackageResolver packageResolver;
   final Platform _platform;
+
+  @override
+  String get displayName => 'Flutter Runner Debug Symbols';
+
+  @override
+  int get downloadCount => 2;
 
   @override
   Directory get location => cache.getArtifactDirectory(name);
@@ -892,7 +682,7 @@ class FlutterRunnerDebugSymbols extends CachedArtifact {
     final packageName = 'fuchsia-debug-symbols-$targetArch';
     final String url = packageResolver.resolveUrl(packageName, version!);
     await artifactUpdater.downloadZipArchive(
-      'Downloading debug symbols for flutter runner - arch:$targetArch...',
+      '$displayName - $targetArch',
       Uri.parse(url),
       location,
     );
@@ -914,9 +704,7 @@ class FlutterRunnerDebugSymbols extends CachedArtifact {
 
 /// The Fuchsia core SDK for Linux.
 class LinuxFuchsiaSDKArtifacts extends _FuchsiaSDKArtifacts {
-  LinuxFuchsiaSDKArtifacts(Cache cache, {required Platform platform})
-    : _platform = platform,
-      super(cache, 'linux');
+  LinuxFuchsiaSDKArtifacts(Cache cache, {required this._platform}) : super(cache, 'linux');
 
   final Platform _platform;
 
@@ -935,9 +723,7 @@ class LinuxFuchsiaSDKArtifacts extends _FuchsiaSDKArtifacts {
 
 /// The Fuchsia core SDK for MacOS.
 class MacOSFuchsiaSDKArtifacts extends _FuchsiaSDKArtifacts {
-  MacOSFuchsiaSDKArtifacts(Cache cache, {required Platform platform})
-    : _platform = platform,
-      super(cache, 'mac');
+  MacOSFuchsiaSDKArtifacts(Cache cache, {required this._platform}) : super(cache, 'mac');
 
   final Platform _platform;
 
@@ -956,13 +742,15 @@ class MacOSFuchsiaSDKArtifacts extends _FuchsiaSDKArtifacts {
 
 /// Cached artifacts for font subsetting.
 class FontSubsetArtifacts extends EngineCachedArtifact {
-  FontSubsetArtifacts(Cache cache, {required Platform platform})
-    : _platform = platform,
-      super(artifactName, cache, DevelopmentArtifact.universal);
+  FontSubsetArtifacts(Cache cache, {required this._platform})
+    : super(artifactName, cache, DevelopmentArtifact.universal);
 
   final Platform _platform;
 
   static const artifactName = 'font-subset';
+
+  @override
+  String get displayName => 'Font Subsets';
 
   @override
   List<List<String>> getBinaryDirs() {
@@ -993,11 +781,13 @@ class FontSubsetArtifacts extends EngineCachedArtifact {
 
 /// Cached iOS/USB binary artifacts.
 class IosUsbArtifacts extends CachedArtifact {
-  IosUsbArtifacts(String name, Cache cache, {required Platform platform})
-    : _platform = platform,
-      super(name, cache, DevelopmentArtifact.universal);
+  IosUsbArtifacts(String name, Cache cache, {required this._platform})
+    : super(name, cache, DevelopmentArtifact.universal);
 
   final Platform _platform;
+
+  @override
+  String get displayName => 'iOS USB Artifact: $name';
 
   static const artifactNames = <String>[
     'libimobiledevice',
@@ -1013,7 +803,7 @@ class IosUsbArtifacts extends CachedArtifact {
   // used for additional download checks below, so we can re-download if they are
   // missing.
   static const _kExecutables = <String, List<String>>{
-    'libimobiledevice': <String>['idevicescreenshot', 'idevicesyslog'],
+    'libimobiledevice': <String>['idevicesyslog'],
     'libusbmuxd': <String>['iproxy'],
   };
 
@@ -1048,13 +838,13 @@ class IosUsbArtifacts extends CachedArtifact {
     if (location.existsSync()) {
       location.deleteSync(recursive: true);
     }
-    await artifactUpdater.downloadZipArchive('Downloading $name...', archiveUri, location);
+    await artifactUpdater.downloadZipArchive(displayName, archiveUri, location);
   }
 
   @visibleForTesting
   Uri get archiveUri => Uri.parse(
     '${cache.realmlessStorageBaseUrl}/flutter_infra_release/'
-    'ios-usb-dependencies${cache.useUnsignedMacBinaries ? '/unsigned' : ''}'
+    'ios-usb-dependencies/arm64_x86_64${cache.useUnsignedMacBinaries ? '/unsigned' : ''}'
     '/$name/$version/$name.zip',
   );
 }
@@ -1062,6 +852,15 @@ class IosUsbArtifacts extends CachedArtifact {
 // TODO(zanderso): upload debug desktop artifacts to host-debug and
 // remove from existing host folder.
 // https://github.com/flutter/flutter/issues/38935
+
+List<List<String>> _getWindowsDesktopBinaryDirs(String arch) {
+  return <List<String>>[
+    <String>['windows-$arch', 'windows-$arch-debug/windows-$arch-flutter.zip'],
+    <String>['windows-$arch', 'windows-$arch/flutter-cpp-client-wrapper.zip'],
+    <String>['windows-$arch-profile', 'windows-$arch-profile/windows-$arch-flutter.zip'],
+    <String>['windows-$arch-release', 'windows-$arch-release/windows-$arch-flutter.zip'],
+  ];
+}
 
 const _macOSDesktopBinaryDirs = <List<String>>[
   <String>['darwin-x64', 'darwin-x64/framework.zip'],
@@ -1101,8 +900,13 @@ const _windowsBinaryDirs = <List<String>>[
   <String>['android-x64-release/windows-x64', 'android-x64-release/windows-x64.zip'],
 ];
 
+const _iosBinaryDirs = <List<String>>[
+  <String>['ios', 'ios/artifacts.zip'],
+  <String>['ios-profile', 'ios-profile/artifacts.zip'],
+  <String>['ios-release', 'ios-release/artifacts.zip'],
+];
+
 const _androidBinaryDirs = <List<String>>[
-  <String>['android-x86', 'android-x86/artifacts.zip'],
   <String>['android-x64', 'android-x64/artifacts.zip'],
   <String>['android-arm', 'android-arm/artifacts.zip'],
   <String>['android-arm-profile', 'android-arm-profile/artifacts.zip'],
@@ -1112,36 +916,6 @@ const _androidBinaryDirs = <List<String>>[
   <String>['android-arm64-release', 'android-arm64-release/artifacts.zip'],
   <String>['android-x64-profile', 'android-x64-profile/artifacts.zip'],
   <String>['android-x64-release', 'android-x64-release/artifacts.zip'],
-];
-
-const _osxBinaryDirsForOhos = <List<String>>[
-  <String>['ohos-arm64-profile/darwin-x64', 'ohos-arm64-profile/darwin-x64.zip'],
-  <String>['ohos-arm64-release/darwin-x64', 'ohos-arm64-release/darwin-x64.zip'],
-  <String>['ohos-x64-profile/darwin-x64', 'ohos-x64-profile/darwin-x64.zip'],
-  <String>['ohos-x64-release/darwin-x64', 'ohos-x64-release/darwin-x64.zip'],
-];
-
-const _linuxBinaryDirsForOhos = <List<String>>[
-  <String>['ohos-arm64-profile/linux-x64', 'ohos-arm64-profile/linux-x64.zip'],
-  <String>['ohos-arm64-release/linux-x64', 'ohos-arm64-release/linux-x64.zip'],
-  <String>['ohos-x64-profile/linux-x64', 'ohos-x64-profile/linux-x64.zip'],
-  <String>['ohos-x64-release/linux-x64', 'ohos-x64-release/linux-x64.zip'],
-];
-
-const _windowsBinaryDirsForOhos = <List<String>>[
-  <String>['ohos-arm64-profile/windows-x64', 'ohos-arm64-profile/windows-x64.zip'],
-  <String>['ohos-arm64-release/windows-x64', 'ohos-arm64-release/windows-x64.zip'],
-  <String>['ohos-x64-profile/windows-x64', 'ohos-x64-profile/windows-x64.zip'],
-  <String>['ohos-x64-release/windows-x64', 'ohos-x64-release/windows-x64.zip'],
-];
-
-const _ohosBinaryDirs = <List<String>>[
-  <String>['ohos-arm64', 'ohos-arm64/artifacts.zip'],
-  <String>['ohos-arm64-profile', 'ohos-arm64-profile/artifacts.zip'],
-  <String>['ohos-arm64-release', 'ohos-arm64-release/artifacts.zip'],
-  <String>['ohos-x64', 'ohos-x64/artifacts.zip'],
-  <String>['ohos-x64-profile', 'ohos-x64-profile/artifacts.zip'],
-  <String>['ohos-x64-release', 'ohos-x64-release/artifacts.zip'],
 ];
 
 const _dartSdks = <List<String>>[

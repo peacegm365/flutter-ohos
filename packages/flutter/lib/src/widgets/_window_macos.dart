@@ -2,6 +2,9 @@
 // Use of this source code is governed by a BSD-style license that can be
 // found in the LICENSE file.
 
+/// @docImport 'dart:convert';
+library;
+
 import 'dart:convert' show utf8;
 import 'dart:ffi' hide Size;
 import 'dart:io';
@@ -40,6 +43,14 @@ To try experimental windowing APIs:
 See: https://github.com/flutter/flutter/issues/30701.
 ''';
 
+FlutterView _flutterViewForId(int viewId) {
+  final FlutterView? view = WidgetsBinding.instance.platformDispatcher.view(id: viewId);
+  if (view == null) {
+    throw StateError('No FlutterView with viewId $viewId was found on the platform dispatcher.');
+  }
+  return view;
+}
+
 /// [WindowingOwner] implementation for macOS.
 ///
 /// If [Platform.isMacOS] is false, then the constructor will throw an
@@ -75,66 +86,88 @@ class WindowingOwnerMacOS extends WindowingOwner {
   }
 
   @override
-  RegularWindowController createRegularWindowController({
-    required RegularWindowControllerDelegate delegate,
-    Size? preferredSize,
-    BoxConstraints? preferredConstraints,
+  WindowController createWindowController({
+    required WindowControllerDelegate delegate,
+    Size? size,
+    BoxConstraints? constraints,
+    required bool resizable,
     String? title,
   }) {
-    final res = RegularWindowControllerMacOS(
+    final controller = WindowControllerMacOS(
       owner: this,
       delegate: delegate,
-      preferredSize: preferredSize,
+      size: size,
       title: title,
+      resizable: resizable,
     );
-    _activeControllers.add(res);
-    return res;
+    _activeControllers.add(controller);
+    return controller;
   }
 
   @override
   DialogWindowController createDialogWindowController({
     required DialogWindowControllerDelegate delegate,
-    Size? preferredSize,
-    BoxConstraints? preferredConstraints,
+    Size? size,
+    BoxConstraints? constraints,
+    required bool resizable,
     BaseWindowController? parent,
     String? title,
   }) {
-    final res = DialogWindowControllerMacOS(
+    final controller = DialogWindowControllerMacOS(
       owner: this,
       delegate: delegate,
-      preferredSize: preferredSize,
+      size: size,
       parent: parent,
       title: title,
+      resizable: resizable,
     );
-    _activeControllers.add(res);
-    return res;
+    _activeControllers.add(controller);
+    return controller;
   }
 
   @internal
   @override
   TooltipWindowController createTooltipWindowController({
     required TooltipWindowControllerDelegate delegate,
-    required BoxConstraints preferredConstraints,
+    required BoxConstraints constraints,
     required Rect anchorRect,
     required WindowPositioner positioner,
     required BaseWindowController parent,
   }) {
-    throw UnimplementedError('Tooltip windows are not yet implemented on MacOS.');
+    final controller = TooltipWindowControllerMacOS(
+      owner: this,
+      delegate: delegate,
+      contentSizeConstraints: constraints,
+      anchorRect: anchorRect,
+      positioner: positioner,
+      parent: parent,
+    );
+    _activeControllers.add(controller);
+    return controller;
   }
 
   @internal
   @override
   PopupWindowController createPopupWindowController({
     required PopupWindowControllerDelegate delegate,
-    required BoxConstraints preferredConstraints,
+    required BoxConstraints constraints,
     required Rect anchorRect,
     required WindowPositioner positioner,
     required BaseWindowController parent,
   }) {
-    throw UnimplementedError('Popup windows are not yet implemented on MacOS.');
+    final controller = PopupWindowControllerMacOS(
+      owner: this,
+      delegate: delegate,
+      contentSizeConstraints: constraints,
+      parent: parent,
+      anchorRect: anchorRect,
+      positioner: positioner,
+    );
+    _activeControllers.add(controller);
+    return controller;
   }
 
-  final List<BaseWindowController> _activeControllers = <BaseWindowController>[];
+  final List<_WindowControllerMixin> _activeControllers = <_WindowControllerMixin>[];
 
   /// Returns the window handle for the given [view], or null is the window
   /// handle is not available.
@@ -146,27 +179,48 @@ class WindowingOwnerMacOS extends WindowingOwner {
       view.viewId,
     );
   }
+
+  @internal
+  @override
+  SatelliteWindowController createSatelliteWindowController({
+    required SatelliteWindowControllerDelegate delegate,
+    required BaseWindowController parent,
+    required WindowPositioner initialPositioner,
+    Rect? initialAnchorRect,
+    Size? size,
+    BoxConstraints? constraints,
+    bool resizable = false,
+    String? title,
+  }) {
+    throw UnimplementedError('Satellite windows are not yet implemented on macOS.');
+  }
 }
 
-/// Implementation of [RegularWindowController] for the macOS platform.
+/// Platform specific functionality for all window controllers on macOS.
 ///
 /// {@macro flutter.widgets.windowing.experimental}
-///
-/// See also:
-///
-///  * [RegularWindowController], the base class for regular windows.
-class RegularWindowControllerMacOS extends RegularWindowController {
-  /// Creates a new regular window controller for macOS. When this constructor
-  /// completes the FlutterView is created and framework is aware of it.
-  RegularWindowControllerMacOS({
-    required WindowingOwnerMacOS owner,
-    required RegularWindowControllerDelegate delegate,
-    required Size? preferredSize,
-    BoxConstraints? preferredConstraints,
-    String? title,
-  }) : _owner = owner,
-       _delegate = delegate,
-       super.empty() {
+@internal
+abstract interface class BaseWindowControllerMacOS {
+  /// Returns pointer to the underlying NSWindow.
+  ///
+  /// Using this pointer implies the user is aware of any side effects changes may have to Flutter behavior.
+  ///
+  /// The handle is only valid for the lifetime of the window. Once the window
+  /// is destroyed, this handle becomes invalid and must not be used.
+  ///
+  /// {@macro flutter.widgets.windowing.experimental}
+  @internal
+  Pointer<Void> get windowHandle;
+
+  /// Whether or not the underlying native window is destroyed.
+  ///
+  /// {@macro flutter.widgets.windowing.experimental}
+  @internal
+  bool get isDestroyed;
+}
+
+mixin _WindowControllerMixin implements BaseWindowControllerMacOS {
+  void _initController(WindowingOwnerMacOS owner) {
     if (!isWindowingEnabled) {
       throw UnsupportedError(_kWindowingDisabledErrorMessage);
     }
@@ -174,135 +228,39 @@ class RegularWindowControllerMacOS extends RegularWindowController {
     _onShouldClose = NativeCallable<Void Function()>.isolateLocal(_handleOnShouldClose);
     _onWillClose = NativeCallable<Void Function()>.isolateLocal(_handleOnWillClose);
     _onResize = NativeCallable<Void Function()>.isolateLocal(_handleOnResize);
-    final int viewId = _MacOSPlatformInterface.createRegularWindow(
-      preferredSize: preferredSize,
-      preferredConstraints: preferredConstraints,
-      onShouldClose: _onShouldClose.nativeFunction,
-      onWillClose: _onWillClose.nativeFunction,
-      onNotifyListeners: _onResize.nativeFunction,
-    );
-    final FlutterView flutterView = WidgetsBinding.instance.platformDispatcher.views.firstWhere(
-      (FlutterView view) => view.viewId == viewId,
-    );
-    rootView = flutterView;
-    if (title != null) {
-      setTitle(title);
-    }
+    _onGetWindowPosition =
+        NativeCallable<
+          Pointer<_Rect> Function(
+            Pointer<_Size> childSize,
+            Pointer<_Rect> parentRect,
+            Pointer<_Rect> outputRect,
+          )
+        >.isolateLocal(_handleOnGetWindowPosition);
+    _owner = owner;
+    _owner._activeControllers.add(this);
   }
 
-  /// Returns window handle for the current window.
-  ///
-  /// The handle is a pointer to an NSWindow instance.
-  Pointer<Void> getWindowHandle() {
-    _ensureNotDestroyed();
-    return WindowingOwnerMacOS.getWindowHandle(rootView);
-  }
+  void _handleOnShouldClose();
 
-  bool _destroyed = false;
+  void _handleOnResize();
 
-  @override
-  void destroy() {
-    if (_destroyed) {
-      return;
-    }
-    final Pointer<Void> handle = getWindowHandle();
-    _MacOSPlatformInterface.destroyWindow(handle);
-  }
-
-  void _handleOnShouldClose() {
-    _delegate.onWindowCloseRequested(this);
-  }
-
+  @mustCallSuper
   void _handleOnWillClose() {
+    _onWillClose.close();
+    _onShouldClose.close();
+    _onResize.close();
+    _onGetWindowPosition.close();
     _destroyed = true;
     _owner._activeControllers.remove(this);
-    _delegate.onWindowDestroyed();
-    _onShouldClose.close();
-    _onWillClose.close();
-    _onResize.close();
   }
 
-  void _handleOnResize() {
-    notifyListeners();
-  }
-
-  @override
-  @internal
-  void setSize(Size size) {
-    _ensureNotDestroyed();
-    _MacOSPlatformInterface.setWindowContentSize(getWindowHandle(), size);
-  }
-
-  @override
-  @internal
-  void setConstraints(BoxConstraints constraints) {
-    _ensureNotDestroyed();
-    _MacOSPlatformInterface.setWindowConstraints(getWindowHandle(), constraints);
-  }
-
-  @override
-  void setTitle(String title) {
-    _ensureNotDestroyed();
-    _MacOSPlatformInterface.setWindowTitle(getWindowHandle(), title);
-    notifyListeners();
-  }
-
-  final WindowingOwnerMacOS _owner;
-  final RegularWindowControllerDelegate _delegate;
-  late final NativeCallable<Void Function()> _onShouldClose;
-  late final NativeCallable<Void Function()> _onWillClose;
-  late final NativeCallable<Void Function()> _onResize;
-
-  @override
-  Size get contentSize {
-    _ensureNotDestroyed();
-    return _MacOSPlatformInterface.getWindowContentSize(getWindowHandle());
-  }
-
-  @override
-  void activate() {
-    _ensureNotDestroyed();
-    _MacOSPlatformInterface.activate(getWindowHandle());
-  }
-
-  @override
-  void setMaximized(bool maximized) {
-    _ensureNotDestroyed();
-    _MacOSPlatformInterface.setMaximized(getWindowHandle(), maximized);
-  }
-
-  @override
-  bool get isMaximized {
-    _ensureNotDestroyed();
-    return _MacOSPlatformInterface.isMaximized(getWindowHandle());
-  }
-
-  @override
-  void setMinimized(bool minimized) {
-    _ensureNotDestroyed();
-    if (minimized) {
-      _MacOSPlatformInterface.minimize(getWindowHandle());
-    } else {
-      _MacOSPlatformInterface.unminimize(getWindowHandle());
-    }
-  }
-
-  @override
-  bool get isMinimized {
-    _ensureNotDestroyed();
-    return _MacOSPlatformInterface.isMinimized(getWindowHandle());
-  }
-
-  @override
-  void setFullscreen(bool fullscreen, {Display? display}) {
-    _ensureNotDestroyed();
-    _MacOSPlatformInterface.setFullscreen(getWindowHandle(), fullscreen);
-  }
-
-  @override
-  bool get isFullscreen {
-    _ensureNotDestroyed();
-    return _MacOSPlatformInterface.isFullscreen(getWindowHandle());
+  @mustCallSuper
+  Pointer<_Rect> _handleOnGetWindowPosition(
+    Pointer<_Size> childSize,
+    Pointer<_Rect> parentRect,
+    Pointer<_Rect> outputRect,
+  ) {
+    return Pointer<_Rect>.fromAddress(0);
   }
 
   void _ensureNotDestroyed() {
@@ -311,11 +269,370 @@ class RegularWindowControllerMacOS extends RegularWindowController {
     }
   }
 
+  FlutterView get rootView;
+
+  /// Returns window handle for the current window.
+  /// The handle is a pointer to NSWindow instance.
   @override
-  bool get isActivated => _MacOSPlatformInterface.isActivated(getWindowHandle());
+  Pointer<Void> get windowHandle {
+    _ensureNotDestroyed();
+    return WindowingOwnerMacOS.getWindowHandle(rootView);
+  }
+
+  Size get contentSize {
+    _ensureNotDestroyed();
+    return _MacOSPlatformInterface.getWindowContentSize(windowHandle);
+  }
+
+  void destroy() {
+    if (_destroyed) {
+      return;
+    }
+    final Pointer<Void> handle = windowHandle;
+    _MacOSPlatformInterface.destroyWindow(handle);
+  }
 
   @override
-  String get title => _MacOSPlatformInterface.getTitle(getWindowHandle());
+  @internal
+  bool get isDestroyed => _destroyed;
+
+  bool _destroyed = false;
+
+  late final NativeCallable<Void Function()> _onShouldClose;
+  late final NativeCallable<Void Function()> _onWillClose;
+  late final NativeCallable<Void Function()> _onResize;
+  late final NativeCallable<
+    Pointer<_Rect> Function(
+      Pointer<_Size> childSize,
+      Pointer<_Rect> parentRect,
+      Pointer<_Rect> outputRect,
+    )
+  >
+  _onGetWindowPosition;
+
+  late final WindowingOwnerMacOS _owner;
+}
+
+/// MacOS specific implementation of [TooltipWindowController].
+///
+/// {@macro flutter.widgets.windowing.experimental}
+class TooltipWindowControllerMacOS extends TooltipWindowController with _WindowControllerMixin {
+  /// Creates a new tooltip window controller for macOS.
+  TooltipWindowControllerMacOS({
+    required WindowingOwnerMacOS owner,
+    required this._delegate,
+    required BoxConstraints contentSizeConstraints,
+    required BaseWindowController parent,
+    required this._anchorRect,
+    required this._positioner,
+  }) : _parent = parent,
+       super.empty() {
+    _initController(owner);
+
+    final int viewId = _MacOSPlatformInterface.createTooltipWindow(
+      constraints: contentSizeConstraints,
+      onShouldClose: _onShouldClose.nativeFunction,
+      onWillClose: _onWillClose.nativeFunction,
+      onNotifyListeners: _onResize.nativeFunction,
+      onGetWindowPosition: _onGetWindowPosition.nativeFunction,
+      parentViewId: parent.rootView.viewId,
+    );
+
+    rootView = _flutterViewForId(viewId);
+  }
+
+  @override
+  void updatePosition({Rect? anchorRect, WindowPositioner? positioner}) {
+    if (anchorRect != null) {
+      _anchorRect = anchorRect;
+    }
+    if (positioner != null) {
+      _positioner = positioner;
+    }
+    _MacOSPlatformInterface.updateWindowPosition(windowHandle);
+  }
+
+  @override
+  void _handleOnShouldClose() {
+    destroy();
+  }
+
+  @override
+  void _handleOnWillClose() {
+    super._handleOnWillClose();
+    notifyListeners();
+    _delegate.onWindowDestroyed();
+  }
+
+  @override
+  void _handleOnResize() {
+    notifyListeners();
+  }
+
+  @override
+  Pointer<_Rect> _handleOnGetWindowPosition(
+    Pointer<_Size> childSize,
+    Pointer<_Rect> parentRect,
+    Pointer<_Rect> outputRect,
+  ) {
+    super._handleOnGetWindowPosition(childSize, parentRect, outputRect);
+    final Pointer<_Rect> result = _allocator<_Rect>();
+    final Rect targetRect = _positioner.placeWindow(
+      childSize: childSize.ref.toSize(),
+      anchorRect: _anchorRect.translate(parentRect.ref.left, parentRect.ref.top),
+      parentRect: parentRect.ref.toRect(),
+      displayRect: outputRect.ref.toRect(),
+    );
+    result.ref.left = targetRect.left;
+    result.ref.top = targetRect.top;
+    result.ref.width = childSize.ref.width;
+    result.ref.height = childSize.ref.height;
+    return result;
+  }
+
+  @override
+  BaseWindowController get parent => _parent;
+
+  @override
+  void setConstraints(BoxConstraints constraints) {
+    _ensureNotDestroyed();
+    _MacOSPlatformInterface.setWindowConstraints(windowHandle, constraints);
+  }
+
+  final TooltipWindowControllerDelegate _delegate;
+  final BaseWindowController _parent;
+  WindowPositioner _positioner;
+  Rect _anchorRect;
+}
+
+/// MacOS specific implementation of [PopupWindowController].
+///
+/// {@macro flutter.widgets.windowing.experimental}
+class PopupWindowControllerMacOS extends PopupWindowController with _WindowControllerMixin {
+  /// Creates a new tooltip window controller for macOS.
+  PopupWindowControllerMacOS({
+    required WindowingOwnerMacOS owner,
+    required this._delegate,
+    required BoxConstraints contentSizeConstraints,
+    required BaseWindowController parent,
+    required this._anchorRect,
+    required this._positioner,
+  }) : _parent = parent,
+       super.empty() {
+    _initController(owner);
+
+    final int viewId = _MacOSPlatformInterface.createPopupWindow(
+      constraints: contentSizeConstraints,
+      onShouldClose: _onShouldClose.nativeFunction,
+      onWillClose: _onWillClose.nativeFunction,
+      onNotifyListeners: _onResize.nativeFunction,
+      onGetWindowPosition: _onGetWindowPosition.nativeFunction,
+      parentViewId: parent.rootView.viewId,
+    );
+
+    rootView = _flutterViewForId(viewId);
+  }
+
+  @override
+  void updatePosition({Rect? anchorRect, WindowPositioner? positioner}) {
+    if (anchorRect != null) {
+      _anchorRect = anchorRect;
+    }
+    if (positioner != null) {
+      _positioner = positioner;
+    }
+    _MacOSPlatformInterface.updateWindowPosition(windowHandle);
+  }
+
+  @override
+  Offset get offsetFromParent {
+    return _MacOSPlatformInterface.getOffsetInParent(windowHandle).toOffset();
+  }
+
+  @override
+  void _handleOnShouldClose() {
+    destroy();
+  }
+
+  @override
+  void _handleOnWillClose() {
+    super._handleOnWillClose();
+    notifyListeners();
+    _delegate.onWindowDestroyed();
+  }
+
+  @override
+  void _handleOnResize() {
+    notifyListeners();
+  }
+
+  @override
+  Pointer<_Rect> _handleOnGetWindowPosition(
+    Pointer<_Size> childSize,
+    Pointer<_Rect> parentRect,
+    Pointer<_Rect> outputRect,
+  ) {
+    super._handleOnGetWindowPosition(childSize, parentRect, outputRect);
+    final Pointer<_Rect> result = _allocator<_Rect>();
+    final Rect targetRect = _positioner.placeWindow(
+      childSize: childSize.ref.toSize(),
+      anchorRect: _anchorRect.translate(parentRect.ref.left, parentRect.ref.top),
+      parentRect: parentRect.ref.toRect(),
+      displayRect: outputRect.ref.toRect(),
+    );
+    result.ref.left = targetRect.left;
+    result.ref.top = targetRect.top;
+    result.ref.width = childSize.ref.width;
+    result.ref.height = childSize.ref.height;
+    return result;
+  }
+
+  @override
+  BaseWindowController get parent => _parent;
+
+  @override
+  void setConstraints(BoxConstraints constraints) {
+    _ensureNotDestroyed();
+    _MacOSPlatformInterface.setWindowConstraints(windowHandle, constraints);
+  }
+
+  final PopupWindowControllerDelegate _delegate;
+  final BaseWindowController _parent;
+  WindowPositioner _positioner;
+  Rect _anchorRect;
+}
+
+/// Implementation of [WindowController] for the macOS platform.
+///
+/// {@macro flutter.widgets.windowing.experimental}
+///
+/// See also:
+///
+///  * [WindowController], the base class for regular windows.
+class WindowControllerMacOS extends WindowController with _WindowControllerMixin {
+  /// Creates a new regular window controller for macOS. When this constructor
+  /// completes the FlutterView is created and framework is aware of it.
+  WindowControllerMacOS({
+    required WindowingOwnerMacOS owner,
+    required this._delegate,
+    required Size? size,
+    required bool resizable,
+    BoxConstraints? constraints,
+    String? title,
+  }) : super.empty() {
+    _initController(owner);
+
+    final int viewId = _MacOSPlatformInterface.createWindow(
+      size: size,
+      constraints: constraints,
+      onShouldClose: _onShouldClose.nativeFunction,
+      onWillClose: _onWillClose.nativeFunction,
+      onNotifyListeners: _onResize.nativeFunction,
+      resizable: resizable,
+    );
+    rootView = _flutterViewForId(viewId);
+    if (title != null) {
+      setTitle(title);
+    }
+  }
+
+  @override
+  void _handleOnShouldClose() {
+    _delegate.onWindowCloseRequested(this);
+  }
+
+  @override
+  void _handleOnWillClose() {
+    super._handleOnWillClose();
+    notifyListeners();
+    _delegate.onWindowDestroyed();
+  }
+
+  @override
+  void _handleOnResize() {
+    notifyListeners();
+  }
+
+  @override
+  @internal
+  void setSize(Size size) {
+    _ensureNotDestroyed();
+    _MacOSPlatformInterface.setWindowContentSize(windowHandle, size);
+  }
+
+  @override
+  @internal
+  void setConstraints(BoxConstraints constraints) {
+    _ensureNotDestroyed();
+    _MacOSPlatformInterface.setWindowConstraints(windowHandle, constraints);
+  }
+
+  @override
+  void setTitle(String title) {
+    _ensureNotDestroyed();
+    _MacOSPlatformInterface.setWindowTitle(windowHandle, title);
+    notifyListeners();
+  }
+
+  @override
+  Size get contentSize {
+    _ensureNotDestroyed();
+    return _MacOSPlatformInterface.getWindowContentSize(windowHandle);
+  }
+
+  @override
+  void activate() {
+    _ensureNotDestroyed();
+    _MacOSPlatformInterface.activate(windowHandle);
+  }
+
+  @override
+  void setMaximized(bool maximized) {
+    _ensureNotDestroyed();
+    _MacOSPlatformInterface.setMaximized(windowHandle, maximized);
+  }
+
+  @override
+  bool get isMaximized {
+    _ensureNotDestroyed();
+    return _MacOSPlatformInterface.isMaximized(windowHandle);
+  }
+
+  @override
+  void setMinimized(bool minimized) {
+    _ensureNotDestroyed();
+    if (minimized) {
+      _MacOSPlatformInterface.minimize(windowHandle);
+    } else {
+      _MacOSPlatformInterface.unminimize(windowHandle);
+    }
+  }
+
+  @override
+  bool get isMinimized {
+    _ensureNotDestroyed();
+    return _MacOSPlatformInterface.isMinimized(windowHandle);
+  }
+
+  @override
+  void setFullscreen(bool fullscreen, {Display? display}) {
+    _ensureNotDestroyed();
+    _MacOSPlatformInterface.setFullscreen(windowHandle, fullscreen);
+  }
+
+  @override
+  bool get isFullscreen {
+    _ensureNotDestroyed();
+    return _MacOSPlatformInterface.isFullscreen(windowHandle);
+  }
+
+  final WindowControllerDelegate _delegate;
+
+  @override
+  bool get isActivated => _MacOSPlatformInterface.isActivated(windowHandle);
+
+  @override
+  String get title => _MacOSPlatformInterface.getTitle(windowHandle);
 }
 
 /// Implementation of [DialogWindowController] for the macOS platform.
@@ -325,75 +642,48 @@ class RegularWindowControllerMacOS extends RegularWindowController {
 /// See also:
 ///
 ///  * [DialogWindowController], the base class for dialog windows.
-class DialogWindowControllerMacOS extends DialogWindowController {
+class DialogWindowControllerMacOS extends DialogWindowController with _WindowControllerMixin {
   /// Creates a new regular window controller for macOS. When this constructor
   /// completes the FlutterView is created and framework is aware of it.
   DialogWindowControllerMacOS({
     required WindowingOwnerMacOS owner,
-    required DialogWindowControllerDelegate delegate,
-    required Size? preferredSize,
+    required this._delegate,
+    required Size? size,
+    required bool resizable,
     this.parent,
-    BoxConstraints? preferredConstraints,
+    BoxConstraints? constraints,
     String? title,
-  }) : _owner = owner,
-       _delegate = delegate,
-       super.empty() {
-    if (!isWindowingEnabled) {
-      throw UnsupportedError(_kWindowingDisabledErrorMessage);
-    }
+  }) : super.empty() {
+    _initController(owner);
 
-    _onShouldClose = NativeCallable<Void Function()>.isolateLocal(_handleOnShouldClose);
-    _onWillClose = NativeCallable<Void Function()>.isolateLocal(_handleOnWillClose);
-    _onResize = NativeCallable<Void Function()>.isolateLocal(_handleOnResize);
     final int viewId = _MacOSPlatformInterface.createDialogWindow(
-      preferredSize: preferredSize,
-      preferredConstraints: preferredConstraints,
+      size: size,
+      constraints: constraints,
       onShouldClose: _onShouldClose.nativeFunction,
       onWillClose: _onWillClose.nativeFunction,
       onNotifyListeners: _onResize.nativeFunction,
       parentViewId: parent?.rootView.viewId,
+      resizable: resizable,
     );
-    final FlutterView flutterView = WidgetsBinding.instance.platformDispatcher.views.firstWhere(
-      (FlutterView view) => view.viewId == viewId,
-    );
-    rootView = flutterView;
+    rootView = _flutterViewForId(viewId);
     if (title != null) {
       setTitle(title);
     }
   }
 
-  /// Returns the window handle for this window.
-  ///
-  /// The handle is a pointer to an `NSWindow` instance.
-  Pointer<Void> getWindowHandle() {
-    _ensureNotDestroyed();
-    return WindowingOwnerMacOS.getWindowHandle(rootView);
-  }
-
-  bool _destroyed = false;
-
   @override
-  void destroy() {
-    if (_destroyed) {
-      return;
-    }
-    final Pointer<Void> handle = getWindowHandle();
-    _MacOSPlatformInterface.destroyWindow(handle);
-  }
-
   void _handleOnShouldClose() {
     _delegate.onWindowCloseRequested(this);
   }
 
+  @override
   void _handleOnWillClose() {
-    _destroyed = true;
-    _owner._activeControllers.remove(this);
+    super._handleOnWillClose();
+    notifyListeners();
     _delegate.onWindowDestroyed();
-    _onShouldClose.close();
-    _onWillClose.close();
-    _onResize.close();
   }
 
+  @override
   void _handleOnResize() {
     notifyListeners();
   }
@@ -402,68 +692,58 @@ class DialogWindowControllerMacOS extends DialogWindowController {
   @internal
   void setSize(Size size) {
     _ensureNotDestroyed();
-    _MacOSPlatformInterface.setWindowContentSize(getWindowHandle(), size);
+    _MacOSPlatformInterface.setWindowContentSize(windowHandle, size);
   }
 
   @override
   @internal
   void setConstraints(BoxConstraints constraints) {
     _ensureNotDestroyed();
-    _MacOSPlatformInterface.setWindowConstraints(getWindowHandle(), constraints);
+    _MacOSPlatformInterface.setWindowConstraints(windowHandle, constraints);
   }
 
   @override
   void setTitle(String title) {
     _ensureNotDestroyed();
-    _MacOSPlatformInterface.setWindowTitle(getWindowHandle(), title);
+    _MacOSPlatformInterface.setWindowTitle(windowHandle, title);
     notifyListeners();
   }
 
-  final WindowingOwnerMacOS _owner;
   final DialogWindowControllerDelegate _delegate;
-  late final NativeCallable<Void Function()> _onShouldClose;
-  late final NativeCallable<Void Function()> _onWillClose;
-  late final NativeCallable<Void Function()> _onResize;
 
   @override
   Size get contentSize {
     _ensureNotDestroyed();
-    return _MacOSPlatformInterface.getWindowContentSize(getWindowHandle());
+    return _MacOSPlatformInterface.getWindowContentSize(windowHandle);
   }
 
   @override
   void activate() {
     _ensureNotDestroyed();
-    _MacOSPlatformInterface.activate(getWindowHandle());
+    _MacOSPlatformInterface.activate(windowHandle);
   }
 
   @override
   void setMinimized(bool minimized) {
     _ensureNotDestroyed();
     if (minimized) {
-      _MacOSPlatformInterface.minimize(getWindowHandle());
+      _MacOSPlatformInterface.minimize(windowHandle);
     } else {
-      _MacOSPlatformInterface.unminimize(getWindowHandle());
+      _MacOSPlatformInterface.unminimize(windowHandle);
     }
   }
 
   @override
   bool get isMinimized {
     _ensureNotDestroyed();
-    return _MacOSPlatformInterface.isMinimized(getWindowHandle());
-  }
-
-  void _ensureNotDestroyed() {
-    if (_destroyed) {
-      throw StateError('Window has been destroyed.');
-    }
+    return _MacOSPlatformInterface.isMinimized(windowHandle);
   }
 
   @override
-  bool get isActivated => _MacOSPlatformInterface.isActivated(getWindowHandle());
+  bool get isActivated => _MacOSPlatformInterface.isActivated(windowHandle);
 
   @override
-  String get title => _MacOSPlatformInterface.getTitle(getWindowHandle());
+  String get title => _MacOSPlatformInterface.getTitle(windowHandle);
 
   @override
   final BaseWindowController? parent;
@@ -478,12 +758,25 @@ final class _WindowCreationRequest extends Struct {
   external bool hasConstraints;
   external _Constraints constraints;
 
+  @Bool()
+  external bool resizable;
+
   @Int64()
   external int parentViewId;
 
   external Pointer<NativeFunction<Void Function()>> onShouldClose;
   external Pointer<NativeFunction<Void Function()>> onWillClose;
   external Pointer<NativeFunction<Void Function()>> onNotifyListeners;
+  external Pointer<
+    NativeFunction<
+      Pointer<_Rect> Function(
+        Pointer<_Size> childSize,
+        Pointer<_Rect> parentRect,
+        Pointer<_Rect> outputRect,
+      )
+    >
+  >
+  onGetWindowPosition;
 }
 
 final class _Size extends Struct {
@@ -492,6 +785,47 @@ final class _Size extends Struct {
 
   @Double()
   external double height;
+
+  @override
+  String toString() => 'Size(width: $width, height: $height)';
+
+  Size toSize() => Size(width, height);
+}
+
+final class _Offset extends Struct {
+  @Double()
+  external double x;
+
+  @Double()
+  external double y;
+
+  @override
+  String toString() => 'Offset(x: $x, y: $y)';
+
+  Offset toOffset() => Offset(x, y);
+}
+
+final class _Rect extends Struct {
+  @Double()
+  external double left;
+
+  @Double()
+  external double top;
+
+  @Double()
+  external double width;
+
+  @Double()
+  external double height;
+
+  Rect toRect() {
+    return Rect.fromLTWH(left, top, width, height);
+  }
+
+  @override
+  String toString() {
+    return 'Rect(left: $left, top: $top, width: $width, height: $height)';
+  }
 }
 
 final class _Constraints extends Struct {
@@ -549,40 +883,43 @@ class _MacOSPlatformInterface {
   @Native<Int64 Function(Int64, Pointer<_WindowCreationRequest>)>(
     symbol: 'InternalFlutter_WindowController_CreateRegularWindow',
   )
-  external static int _createRegularWindow(int engineId, Pointer<_WindowCreationRequest> request);
+  external static int _createWindow(int engineId, Pointer<_WindowCreationRequest> request);
 
   /// Creates a new window and returns the viewId of the created FlutterView.
-  static int createRegularWindow({
-    required Size? preferredSize,
-    BoxConstraints? preferredConstraints,
+  static int createWindow({
+    required Size? size,
+    BoxConstraints? constraints,
     required Pointer<NativeFunction<Void Function()>> onShouldClose,
     required Pointer<NativeFunction<Void Function()>> onWillClose,
     required Pointer<NativeFunction<Void Function()>> onNotifyListeners,
+    required bool resizable,
   }) {
     final Pointer<_WindowCreationRequest> request = _allocator<_WindowCreationRequest>()
       ..ref.onShouldClose = onShouldClose
       ..ref.onWillClose = onWillClose
       ..ref.onNotifyListeners = onNotifyListeners;
 
-    if (preferredSize != null) {
+    if (size != null) {
       request.ref
         ..hasSize = true
-        ..contentSize.width = preferredSize.width
-        ..contentSize.height = preferredSize.height;
+        ..contentSize.width = size.width
+        ..contentSize.height = size.height;
     }
 
-    if (preferredConstraints != null) {
+    if (size == null) {
+      constraints ??= const BoxConstraints();
+    }
+
+    if (constraints != null) {
       request.ref
         ..hasConstraints = true
-        ..constraints.minWidth = preferredConstraints.minWidth
-        ..constraints.minHeight = preferredConstraints.minHeight
-        ..constraints.maxWidth = preferredConstraints.maxWidth
-        ..constraints.maxHeight = preferredConstraints.maxHeight;
+        ..constraints.minWidth = constraints.minWidth
+        ..constraints.minHeight = constraints.minHeight
+        ..constraints.maxWidth = constraints.maxWidth
+        ..constraints.maxHeight = constraints.maxHeight;
     }
-    final int viewId = _createRegularWindow(
-      WidgetsBinding.instance.platformDispatcher.engineId!,
-      request,
-    );
+    request.ref.resizable = resizable;
+    final int viewId = _createWindow(WidgetsBinding.instance.platformDispatcher.engineId!, request);
     _allocator.free(request);
     return viewId;
   }
@@ -594,8 +931,9 @@ class _MacOSPlatformInterface {
 
   /// Creates a new window and returns the viewId of the created FlutterView.
   static int createDialogWindow({
-    required Size? preferredSize,
-    BoxConstraints? preferredConstraints,
+    required Size? size,
+    required bool resizable,
+    BoxConstraints? constraints,
     int? parentViewId,
     required Pointer<NativeFunction<Void Function()>> onShouldClose,
     required Pointer<NativeFunction<Void Function()>> onWillClose,
@@ -607,21 +945,27 @@ class _MacOSPlatformInterface {
       ..ref.onNotifyListeners = onNotifyListeners
       ..ref.parentViewId = parentViewId ?? 0;
 
-    if (preferredSize != null) {
+    if (size != null) {
       request.ref
         ..hasSize = true
-        ..contentSize.width = preferredSize.width
-        ..contentSize.height = preferredSize.height;
+        ..contentSize.width = size.width
+        ..contentSize.height = size.height;
     }
 
-    if (preferredConstraints != null) {
+    if (constraints != null) {
       request.ref
         ..hasConstraints = true
-        ..constraints.minWidth = preferredConstraints.minWidth
-        ..constraints.minHeight = preferredConstraints.minHeight
-        ..constraints.maxWidth = preferredConstraints.maxWidth
-        ..constraints.maxHeight = preferredConstraints.maxHeight;
+        ..constraints.minWidth = constraints.minWidth
+        ..constraints.minHeight = constraints.minHeight
+        ..constraints.maxWidth = constraints.maxWidth
+        ..constraints.maxHeight = constraints.maxHeight;
     }
+    request.ref.resizable = resizable;
+
+    if (size == null) {
+      constraints ??= const BoxConstraints();
+    }
+
     try {
       final int viewId = _createDialogWindow(
         WidgetsBinding.instance.platformDispatcher.engineId!,
@@ -631,6 +975,96 @@ class _MacOSPlatformInterface {
     } finally {
       _allocator.free(request);
     }
+  }
+
+  @Native<Int64 Function(Int64, Pointer<_WindowCreationRequest>)>(
+    symbol: 'InternalFlutter_WindowController_CreateTooltipWindow',
+  )
+  external static int _createTooltipWindow(int engineId, Pointer<_WindowCreationRequest> request);
+
+  /// Creates a new window and returns the viewId of the created FlutterView.
+  static int createTooltipWindow({
+    required BoxConstraints constraints,
+    required int parentViewId,
+    required Pointer<NativeFunction<Void Function()>> onShouldClose,
+    required Pointer<NativeFunction<Void Function()>> onWillClose,
+    required Pointer<NativeFunction<Void Function()>> onNotifyListeners,
+    required Pointer<
+      NativeFunction<
+        Pointer<_Rect> Function(
+          Pointer<_Size> childSize,
+          Pointer<_Rect> parentRect,
+          Pointer<_Rect> outputRect,
+        )
+      >
+    >
+    onGetWindowPosition,
+  }) {
+    final Pointer<_WindowCreationRequest> request = _allocator<_WindowCreationRequest>()
+      ..ref.onShouldClose = onShouldClose
+      ..ref.onWillClose = onWillClose
+      ..ref.onNotifyListeners = onNotifyListeners
+      ..ref.onGetWindowPosition = onGetWindowPosition
+      ..ref.parentViewId = parentViewId;
+
+    request.ref
+      ..hasConstraints = true
+      ..constraints.minWidth = constraints.minWidth
+      ..constraints.minHeight = constraints.minHeight
+      ..constraints.maxWidth = constraints.maxWidth
+      ..constraints.maxHeight = constraints.maxHeight;
+
+    final int viewId = _createTooltipWindow(
+      WidgetsBinding.instance.platformDispatcher.engineId!,
+      request,
+    );
+    _allocator.free(request);
+    return viewId;
+  }
+
+  @Native<Int64 Function(Int64, Pointer<_WindowCreationRequest>)>(
+    symbol: 'InternalFlutter_WindowController_CreatePopupWindow',
+  )
+  external static int _createPopupWindow(int engineId, Pointer<_WindowCreationRequest> request);
+
+  /// Creates a new window and returns the viewId of the created FlutterView.
+  static int createPopupWindow({
+    required BoxConstraints constraints,
+    required int parentViewId,
+    required Pointer<NativeFunction<Void Function()>> onShouldClose,
+    required Pointer<NativeFunction<Void Function()>> onWillClose,
+    required Pointer<NativeFunction<Void Function()>> onNotifyListeners,
+    required Pointer<
+      NativeFunction<
+        Pointer<_Rect> Function(
+          Pointer<_Size> childSize,
+          Pointer<_Rect> parentRect,
+          Pointer<_Rect> outputRect,
+        )
+      >
+    >
+    onGetWindowPosition,
+  }) {
+    final Pointer<_WindowCreationRequest> request = _allocator<_WindowCreationRequest>()
+      ..ref.onShouldClose = onShouldClose
+      ..ref.onWillClose = onWillClose
+      ..ref.onNotifyListeners = onNotifyListeners
+      ..ref.onGetWindowPosition = onGetWindowPosition
+      ..ref.parentViewId = parentViewId;
+
+    request.ref
+      ..hasConstraints = true
+      ..constraints.minWidth = constraints.minWidth
+      ..constraints.minHeight = constraints.minHeight
+      ..constraints.maxWidth = constraints.maxWidth
+      ..constraints.maxHeight = constraints.maxHeight;
+
+    final int viewId = _createPopupWindow(
+      WidgetsBinding.instance.platformDispatcher.engineId!,
+      request,
+    );
+    _allocator.free(request);
+    return viewId;
   }
 
   @Native<Void Function(Int64, Pointer<Void>)>(symbol: 'InternalFlutter_Window_Destroy')
@@ -693,6 +1127,12 @@ class _MacOSPlatformInterface {
 
   @Native<Bool Function(Pointer<Void>)>(symbol: 'InternalFlutter_Window_IsActivated')
   external static bool isActivated(Pointer<Void> windowHandle);
+
+  @Native<Void Function(Pointer<Void>)>(symbol: 'InternalFlutter_Window_UpdatePosition')
+  external static void updateWindowPosition(Pointer<Void> windowHandle);
+
+  @Native<_Offset Function(Pointer<Void>)>(symbol: 'InternalFlutter_Window_GetOffsetInParent')
+  external static _Offset getOffsetInParent(Pointer<Void> windowHandle);
 }
 
 // FFI utilities.

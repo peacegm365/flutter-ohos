@@ -12,7 +12,6 @@ import 'package:flutter/foundation.dart';
 import 'box.dart';
 import 'layer.dart';
 import 'object.dart';
-import 'sliver.dart';
 import 'sliver_fixed_extent_list.dart';
 import 'sliver_multi_box_adaptor.dart';
 
@@ -112,10 +111,9 @@ class RenderTreeSliver extends RenderSliverVariedExtentList {
   RenderTreeSliver({
     required super.childManager,
     required super.itemExtentBuilder,
-    required Map<UniqueKey, TreeSliverNodesAnimation> activeAnimations,
-    required double indentation,
-  }) : _activeAnimations = activeAnimations,
-       _indentation = indentation;
+    required this._activeAnimations,
+    required this._indentation,
+  });
 
   // TODO(Piinks): There are some opportunities to cache even further as far as
   // extents and layout offsets when using itemExtentBuilder from the super
@@ -190,11 +188,6 @@ class RenderTreeSliver extends RenderSliverVariedExtentList {
     super.dispose();
   }
 
-  // TODO(Piinks): This should be made a public getter on the super class.
-  // Multiple subclasses are making use of it now, yak shave that refactor
-  // separately.
-  late SliverLayoutDimensions _currentLayoutDimensions;
-
   @override
   void performLayout() {
     assert(
@@ -203,12 +196,6 @@ class RenderTreeSliver extends RenderSliverVariedExtentList {
       'The current axis direction is: ${constraints.axisDirection}.',
     );
     _updateAnimationCache();
-    _currentLayoutDimensions = SliverLayoutDimensions(
-      scrollOffset: constraints.scrollOffset,
-      precedingScrollExtent: constraints.precedingScrollExtent,
-      viewportMainAxisExtent: constraints.viewportMainAxisExtent,
-      crossAxisExtent: constraints.crossAxisExtent,
-    );
     super.performLayout();
   }
 
@@ -240,7 +227,7 @@ class RenderTreeSliver extends RenderSliverVariedExtentList {
         break;
       }
 
-      itemExtent = itemExtentBuilder(index, _currentLayoutDimensions);
+      itemExtent = itemExtentBuilder(index, layoutDimensions);
       if (itemExtent == null) {
         break;
       }
@@ -272,7 +259,7 @@ class RenderTreeSliver extends RenderSliverVariedExtentList {
     // We animate only a portion of children that would be visible/in the cache
     // extent, unless all children would fit on the screen.
     while (currentIndex <= lastIndex && currentPosition < targetPosition) {
-      final double itemExtent = itemExtentBuilder(currentIndex, _currentLayoutDimensions)!;
+      final double itemExtent = itemExtentBuilder(currentIndex, layoutDimensions)!;
       totalAnimatingOffset += itemExtent;
       currentPosition += itemExtent;
       currentIndex++;
@@ -306,7 +293,7 @@ class RenderTreeSliver extends RenderSliverVariedExtentList {
         break;
       }
 
-      itemExtent = itemExtentBuilder(currentIndex, _currentLayoutDimensions);
+      itemExtent = itemExtentBuilder(currentIndex, layoutDimensions);
       if (itemExtent == null) {
         break;
       }
@@ -383,13 +370,17 @@ class RenderTreeSliver extends RenderSliverVariedExtentList {
       // leadingIndex), and the trailing edge of the trailing index. We cannot
       // rely on the leading edge of the leading index, because it is currently
       // moving.
+      //
+      // parentIndex is always a real animating node (the unclipped first
+      // segment is already painted), so its extent is added even when it is
+      // index 0. Otherwise the clip starts at the parent's leading edge and its
+      // children paint over it.
       final int parentIndex = math.max(segment.leadingIndex - 1, 0);
       final double leadingOffset =
-          indexToLayoutOffset(0.0, parentIndex) +
-          (parentIndex == 0 ? 0.0 : itemExtentBuilder(parentIndex, _currentLayoutDimensions)!);
+          indexToLayoutOffset(0.0, parentIndex) + itemExtentBuilder(parentIndex, layoutDimensions)!;
       final double trailingOffset =
           indexToLayoutOffset(0.0, segment.trailingIndex) +
-          itemExtentBuilder(segment.trailingIndex, _currentLayoutDimensions)!;
+          itemExtentBuilder(segment.trailingIndex, layoutDimensions)!;
       final rect = Rect.fromPoints(
         Offset(0.0, leadingOffset),
         Offset(constraints.crossAxisExtent, trailingOffset),

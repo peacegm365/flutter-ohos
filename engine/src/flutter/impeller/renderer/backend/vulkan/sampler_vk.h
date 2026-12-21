@@ -40,7 +40,6 @@ class SamplerVK final : public Sampler, public BackendCast<SamplerVK, Sampler> {
   std::weak_ptr<DeviceHolderVK> device_holder_;
   SharedHandleVK<vk::Sampler> sampler_;
   std::shared_ptr<YUVConversionVK> yuv_conversion_;
-  bool mips_disabled_workaround_ = false;
   bool is_valid_ = false;
 
   SamplerVK(const SamplerVK&) = delete;

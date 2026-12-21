@@ -21,9 +21,11 @@ import '../base/platform.dart';
 import '../base/process.dart';
 import '../base/utils.dart';
 import '../convert.dart';
+import '../dart/analysis.dart';
 import '../dart/package_map.dart';
 import '../project.dart';
 import 'analytics.dart';
+import 'dtd_types.dart';
 import 'persistent_preferences.dart';
 
 typedef DtdService = (String, DTDServiceCallback);
@@ -31,14 +33,15 @@ typedef DtdService = (String, DTDServiceCallback);
 /// Provides services, streams, and RPC invocations to interact with the Widget Preview Scaffold.
 class WidgetPreviewDtdServices {
   WidgetPreviewDtdServices({
-    required this.previewAnalytics,
+    required this.addUuidToServiceName,
+    required this.dtdLauncher,
     required this.fs,
     required this.logger,
-    required this.shutdownHooks,
-    required this.dtdLauncher,
     required this.onHotRestartPreviewerRequest,
+    required this.previewAnalytics,
     required this.project,
-    required this.addUuidToServiceName,
+    required this.shutdownHooks,
+    @visibleForTesting this._dtd,
   }) {
     shutdownHooks.addShutdownHook(() async {
       await _dtd?.close();
@@ -69,6 +72,34 @@ class WidgetPreviewDtdServices {
   ///
   /// If false, no UUID is added to the registered service and stream names.
   final bool addUuidToServiceName;
+
+  /// The name of the language server protocol stream written to by the analysis server.
+  static const kLspStream = 'Lsp';
+
+  /// The event kind posted to [kLspStream] once all LSP services have been registered with DTD.
+  @visibleForTesting
+  static const kLspInitializedEvent = 'initialized';
+
+  @visibleForTesting
+  static const kGetFlutterWidgetPreviewsMethod = 'dart/workspace/getFlutterWidgetPreviews';
+
+  @visibleForTesting
+  static const kGetFlutterWidgetPreviewsForFileMethod =
+      'dart/textDocument/getFlutterWidgetPreviews';
+
+  @visibleForTesting
+  static const kWorkspaceAnalysisCompleteMethod = 'dart/workspace/analysis/complete';
+
+  /// The set of LSP service methods required by the widget previewer.
+  @visibleForTesting
+  static const kRequiredLspServices = <String>{
+    kGetFlutterWidgetPreviewsMethod,
+    kGetFlutterWidgetPreviewsForFileMethod,
+    kWorkspaceAnalysisCompleteMethod,
+  };
+
+  /// The name of the event sent from the analysis server for widget preview updates.
+  static const kLspWidgetPreviewEventKind = 'dart/textDocument/publishFlutterWidgetPreviews';
 
   // WARNING: Keep these constants and services in sync with those defined in the widget preview
   // scaffold's dtd_services.dart.
@@ -130,19 +161,118 @@ class WidgetPreviewDtdServices {
   Uri? get dtdUri => _dtdUri;
   Uri? _dtdUri;
 
+  bool _allLspServicesRegistered = false;
+
   /// Starts DTD in a child process before invoking [connect] with a [Uri] pointing to the new
   /// DTD instance.
-  Future<void> launchAndConnect() async {
+  Future<void> launchAndConnect({required AnalysisServer analysisServer}) async {
+    final Uri dtdUri = await dtdLauncher.launch();
+    logger.printStatus('Connecting to DTD');
+    await analysisServer.connectToDtd(dtdUri: dtdUri);
+    logger.printStatus('Connected to DTD');
     // Connect to the new DTD instance.
-    await connect(dtdWsUri: await dtdLauncher.launch());
+    await connect(dtdWsUri: dtdUri);
   }
 
   /// Connects to an existing DTD instance and registers any relevant services.
   Future<void> connect({required Uri dtdWsUri}) async {
     _dtdUri = dtdWsUri;
     _dtd = await DartToolingDaemon.connect(dtdWsUri);
+
+    _allLspServicesRegistered = false;
+    final RegisteredServicesResponse registeredServices = await _dtd!.getRegisteredServices();
+    _allLspServicesRegistered = _areRequiredLspServicesRegistered(registeredServices);
+
     await _registerServices();
     logger.printTrace('Connected to DTD and registered services.');
+  }
+
+  Future<FlutterWidgetPreviews> getFlutterWidgetPreviews() async {
+    final DTDResponse result = await _callLspService(kGetFlutterWidgetPreviewsMethod);
+    return FlutterWidgetPreviews.fromJson(result.result['result']! as Map<String, Object?>);
+  }
+
+  Future<FlutterWidgetPreviews> getFlutterWidgetPreviewsForFile({required String filePath}) async {
+    final DTDResponse result = await _callLspService(
+      kGetFlutterWidgetPreviewsForFileMethod,
+      params: <String, Object?>{'uri': Uri.file(filePath).toString()},
+    );
+    return FlutterWidgetPreviews.fromJson(result.result['result']! as Map<String, Object?>);
+  }
+
+  /// Returns a [Future] that completes when the analysis server connected to DTD
+  /// has completed any in-progress initialization or analysis.
+  ///
+  /// This method will wait for [delay] before calling the server. If not
+  /// provided, defaults to 100ms.
+  Future<void> waitForAnalysis({Duration delay = const Duration(milliseconds: 100)}) async {
+    await _waitForLspService();
+    await Future<void>.delayed(delay);
+    await _callLspService(kWorkspaceAnalysisCompleteMethod);
+  }
+
+  Future<DTDResponse> _callLspService(String methodName, {Map<String, Object?>? params}) async {
+    await _waitForLspService();
+    return _dtd!.call(kLspStream, methodName, params: params);
+  }
+
+  Future<void>? _waitForLspServiceFuture;
+
+  Future<void> _waitForLspService() async {
+    if (_allLspServicesRegistered) {
+      return;
+    }
+    final Future<void>? future = _waitForLspServiceFuture;
+    if (future != null) {
+      return future;
+    }
+    _waitForLspServiceFuture = _waitForLspServiceHelper();
+    try {
+      await _waitForLspServiceFuture;
+    } finally {
+      _waitForLspServiceFuture = null;
+    }
+  }
+
+  bool _areRequiredLspServicesRegistered(RegisteredServicesResponse registeredServices) {
+    return registeredServices.clientServices.any(
+      (service) =>
+          service.name == kLspStream && kRequiredLspServices.every(service.methods.containsKey),
+    );
+  }
+
+  Future<void> _waitForLspServiceHelper() async {
+    final lspInitializedCompleter = Completer<void>();
+
+    final StreamSubscription<DTDEvent> lspSubscription = _dtd!.onEvent(kLspStream).listen((
+      DTDEvent event,
+    ) {
+      if (lspInitializedCompleter.isCompleted) {
+        return;
+      }
+      if (event.kind == kLspInitializedEvent) {
+        _allLspServicesRegistered = true;
+        lspInitializedCompleter.complete();
+      }
+    });
+    try {
+      await _dtd!.safeStreamListen(kLspStream);
+      final RegisteredServicesResponse registeredServices = await _dtd!.getRegisteredServices();
+      if (_areRequiredLspServicesRegistered(registeredServices)) {
+        _allLspServicesRegistered = true;
+        if (!lspInitializedCompleter.isCompleted) {
+          lspInitializedCompleter.complete();
+        }
+      } else {
+        logger.printStatus('Waiting for analysis server to register Lsp service with DTD...');
+        await lspInitializedCompleter.future.timeout(const Duration(seconds: 30));
+      }
+    } on TimeoutException {
+      logger.printWarning('Timed out waiting for the Lsp service to be registered with DTD.');
+      rethrow;
+    } finally {
+      await lspSubscription.cancel();
+    }
   }
 
   /// Set the DevTools server URI to be used to embed the widget inspector within the
@@ -178,7 +308,7 @@ class WidgetPreviewDtdServices {
       }
     });
     await Future.wait(<Future<void>>[
-      dtd.streamListen(widgetPreviewScaffoldStream),
+      dtd.safeStreamListen(widgetPreviewScaffoldStream),
       for (final (String method, DTDServiceCallback callback) in services)
         dtd
             .registerService(widgetPreviewService, method, callback)
@@ -214,13 +344,11 @@ class WidgetPreviewDtdServices {
     if (value == null) {
       throw RpcException(kNoValueForKey, 'No entry for $key in preferences.');
     }
-    if (value is String) {
-      return StringResponse(value).toJson();
-    }
-    if (value is bool) {
-      return BoolResponse(value).toJson();
-    }
-    throw UnimplementedError('Unexpected preference value: ${value.runtimeType}');
+    return switch (value) {
+      final String s => StringResponse(s).toJson(),
+      final bool b => BoolResponse(b).toJson(),
+      _ => throw UnimplementedError('Unexpected preference value: ${value.runtimeType}'),
+    };
   }
 
   Future<Map<String, Object?>> _getDevToolsUri(Parameters _) async {
@@ -271,4 +399,17 @@ class DtdLauncher {
   final ProcessManager processManager;
 
   Process? _dtdProcess;
+}
+
+extension on DartToolingDaemon {
+  /// A [streamListen] implementation that ignores already subscribed exceptions.
+  Future<void> safeStreamListen(String streamId) async {
+    try {
+      await streamListen(streamId);
+    } on RpcException catch (e) {
+      if (e.code != RpcErrorCodes.kStreamAlreadySubscribed) {
+        rethrow;
+      }
+    }
+  }
 }

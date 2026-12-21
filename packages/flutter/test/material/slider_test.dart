@@ -201,9 +201,8 @@ void main() {
           textDirection: TextDirection.ltr,
           child: StatefulBuilder(
             builder: (BuildContext context, StateSetter setState) {
-              final SliderThemeData sliderTheme = SliderTheme.of(
-                context,
-              ).copyWith(thumbShape: loggingThumb);
+              final SliderThemeData sliderTheme = SliderTheme.of(context)
+                  .copyWith(thumbShape: loggingThumb);
               return Material(
                 child: Center(
                   child: SliderTheme(
@@ -456,9 +455,8 @@ void main() {
           textDirection: TextDirection.ltr,
           child: StatefulBuilder(
             builder: (BuildContext context, StateSetter setState) {
-              final SliderThemeData sliderTheme = SliderTheme.of(
-                context,
-              ).copyWith(thumbShape: loggingThumb);
+              final SliderThemeData sliderTheme = SliderTheme.of(context)
+                  .copyWith(thumbShape: loggingThumb);
               return Material(
                 child: Center(
                   child: SliderTheme(
@@ -569,9 +567,8 @@ void main() {
           textDirection: TextDirection.ltr,
           child: StatefulBuilder(
             builder: (BuildContext context, StateSetter setState) {
-              final SliderThemeData sliderTheme = SliderTheme.of(
-                context,
-              ).copyWith(thumbShape: loggingThumb);
+              final SliderThemeData sliderTheme = SliderTheme.of(context)
+                  .copyWith(thumbShape: loggingThumb);
               return Material(
                 child: Center(
                   child: SliderTheme(
@@ -925,9 +922,8 @@ void main() {
                   child: Material(
                     child: Theme(
                       data: Theme.of(context).copyWith(
-                        sliderTheme: Theme.of(
-                          context,
-                        ).sliderTheme.copyWith(showValueIndicator: show),
+                        sliderTheme: Theme.of(context).sliderTheme
+                            .copyWith(showValueIndicator: show),
                       ),
                       child: Center(
                         child: OverflowBox(
@@ -1337,22 +1333,27 @@ void main() {
                         children: <TestSemantics>[
                           TestSemantics(
                             id: 4,
-                            flags: <SemanticsFlag>[
-                              SemanticsFlag.hasEnabledState,
-                              SemanticsFlag.isEnabled,
-                              SemanticsFlag.isFocusable,
-                              SemanticsFlag.isSlider,
+                            children: <TestSemantics>[
+                              TestSemantics(id: 6),
+                              TestSemantics(
+                                id: 5,
+                                flags: <SemanticsFlag>[
+                                  SemanticsFlag.hasEnabledState,
+                                  SemanticsFlag.isEnabled,
+                                  SemanticsFlag.isFocusable,
+                                  SemanticsFlag.isSlider,
+                                ],
+                                actions: <SemanticsAction>[
+                                  SemanticsAction.increase,
+                                  SemanticsAction.decrease,
+                                  SemanticsAction.focus,
+                                ],
+                                value: '50%',
+                                increasedValue: '55%',
+                                decreasedValue: '45%',
+                                textDirection: TextDirection.ltr,
+                              ),
                             ],
-                            actions: <SemanticsAction>[
-                              SemanticsAction.focus,
-                              SemanticsAction.increase,
-                              SemanticsAction.decrease,
-                            ],
-                            value: '50%',
-                            increasedValue: '55%',
-                            decreasedValue: '45%',
-                            textDirection: TextDirection.ltr,
-                            children: <TestSemantics>[TestSemantics(id: 5)],
                           ),
                         ],
                       ),
@@ -1394,19 +1395,22 @@ void main() {
                         flags: <SemanticsFlag>[SemanticsFlag.scopesRoute],
                         children: <TestSemantics>[
                           TestSemantics(
-                            id: 4,
-                            flags: <SemanticsFlag>[
-                              SemanticsFlag.hasEnabledState,
-                              // isFocusable is delayed by 1 frame.
-                              SemanticsFlag.isFocusable,
-                              SemanticsFlag.isSlider,
+                            id: 7,
+                            children: <TestSemantics>[
+                              TestSemantics(id: 6),
+                              TestSemantics(
+                                id: 5,
+                                flags: <SemanticsFlag>[
+                                  SemanticsFlag.hasEnabledState,
+                                  SemanticsFlag.isFocusable,
+                                  SemanticsFlag.isSlider,
+                                ],
+                                value: '50%',
+                                increasedValue: '55%',
+                                decreasedValue: '45%',
+                                textDirection: TextDirection.ltr,
+                              ),
                             ],
-                            actions: <SemanticsAction>[SemanticsAction.focus],
-                            value: '50%',
-                            increasedValue: '55%',
-                            decreasedValue: '45%',
-                            textDirection: TextDirection.ltr,
-                            children: <TestSemantics>[TestSemantics(id: 5)],
                           ),
                         ],
                       ),
@@ -1439,16 +1443,22 @@ void main() {
                         flags: <SemanticsFlag>[SemanticsFlag.scopesRoute],
                         children: <TestSemantics>[
                           TestSemantics(
-                            id: 4,
-                            flags: <SemanticsFlag>[
-                              SemanticsFlag.hasEnabledState,
-                              SemanticsFlag.isSlider,
+                            id: 7,
+                            children: <TestSemantics>[
+                              TestSemantics(id: 6),
+                              TestSemantics(
+                                id: 5,
+                                flags: <SemanticsFlag>[
+                                  SemanticsFlag.hasEnabledState,
+                                  SemanticsFlag.isFocusable,
+                                  SemanticsFlag.isSlider,
+                                ],
+                                value: '50%',
+                                increasedValue: '55%',
+                                decreasedValue: '45%',
+                                textDirection: TextDirection.ltr,
+                              ),
                             ],
-                            value: '50%',
-                            increasedValue: '55%',
-                            decreasedValue: '45%',
-                            textDirection: TextDirection.ltr,
-                            children: <TestSemantics>[TestSemantics(id: 5)],
                           ),
                         ],
                       ),
@@ -1508,23 +1518,27 @@ void main() {
                         children: <TestSemantics>[
                           TestSemantics(
                             id: 4,
-                            flags: <SemanticsFlag>[
-                              SemanticsFlag.hasEnabledState,
-                              SemanticsFlag.isEnabled,
-                              SemanticsFlag.isFocusable,
-                              SemanticsFlag.isSlider,
+                            children: <TestSemantics>[
+                              TestSemantics(id: 6),
+                              TestSemantics(
+                                id: 5,
+                                flags: <SemanticsFlag>[
+                                  SemanticsFlag.hasEnabledState,
+                                  SemanticsFlag.isEnabled,
+                                  SemanticsFlag.isFocusable,
+                                  SemanticsFlag.isSlider,
+                                ],
+                                actions: <SemanticsAction>[
+                                  SemanticsAction.increase,
+                                  SemanticsAction.decrease,
+                                  SemanticsAction.focus,
+                                ],
+                                value: '50%',
+                                increasedValue: '60%',
+                                decreasedValue: '40%',
+                                textDirection: TextDirection.ltr,
+                              ),
                             ],
-                            actions: <SemanticsAction>[
-                              if (defaultTargetPlatform != TargetPlatform.iOS)
-                                SemanticsAction.focus,
-                              SemanticsAction.increase,
-                              SemanticsAction.decrease,
-                            ],
-                            value: '50%',
-                            increasedValue: '60%',
-                            decreasedValue: '40%',
-                            textDirection: TextDirection.ltr,
-                            children: <TestSemantics>[TestSemantics(id: 5)],
                           ),
                         ],
                       ),
@@ -1566,16 +1580,22 @@ void main() {
                         flags: <SemanticsFlag>[SemanticsFlag.scopesRoute],
                         children: <TestSemantics>[
                           TestSemantics(
-                            id: 6,
-                            flags: <SemanticsFlag>[
-                              SemanticsFlag.hasEnabledState,
-                              SemanticsFlag.isSlider,
+                            id: 7,
+                            children: <TestSemantics>[
+                              TestSemantics(id: 9),
+                              TestSemantics(
+                                id: 8,
+                                flags: <SemanticsFlag>[
+                                  SemanticsFlag.hasEnabledState,
+                                  SemanticsFlag.isFocusable,
+                                  SemanticsFlag.isSlider,
+                                ],
+                                value: '50%',
+                                increasedValue: '60%',
+                                decreasedValue: '40%',
+                                textDirection: TextDirection.ltr,
+                              ),
                             ],
-                            value: '50%',
-                            increasedValue: '60%',
-                            decreasedValue: '40%',
-                            textDirection: TextDirection.ltr,
-                            children: <TestSemantics>[TestSemantics(id: 7)],
                           ),
                         ],
                       ),
@@ -1632,23 +1652,28 @@ void main() {
                         children: <TestSemantics>[
                           TestSemantics(
                             id: 4,
-                            flags: <SemanticsFlag>[
-                              SemanticsFlag.hasEnabledState,
-                              SemanticsFlag.isEnabled,
-                              SemanticsFlag.isFocusable,
-                              SemanticsFlag.isSlider,
+                            children: <TestSemantics>[
+                              TestSemantics(id: 6),
+                              TestSemantics(
+                                id: 5,
+                                flags: <SemanticsFlag>[
+                                  SemanticsFlag.hasEnabledState,
+                                  SemanticsFlag.isEnabled,
+                                  SemanticsFlag.isFocusable,
+                                  SemanticsFlag.isSlider,
+                                ],
+                                actions: <SemanticsAction>[
+                                  SemanticsAction.increase,
+                                  SemanticsAction.decrease,
+                                  SemanticsAction.didGainAccessibilityFocus,
+                                  SemanticsAction.focus,
+                                ],
+                                value: '50%',
+                                increasedValue: '55%',
+                                decreasedValue: '45%',
+                                textDirection: TextDirection.ltr,
+                              ),
                             ],
-                            actions: <SemanticsAction>[
-                              SemanticsAction.focus,
-                              SemanticsAction.increase,
-                              SemanticsAction.decrease,
-                              SemanticsAction.didGainAccessibilityFocus,
-                            ],
-                            value: '50%',
-                            increasedValue: '55%',
-                            decreasedValue: '45%',
-                            textDirection: TextDirection.ltr,
-                            children: <TestSemantics>[TestSemantics(id: 5)],
                           ),
                         ],
                       ),
@@ -1690,22 +1715,25 @@ void main() {
                         flags: <SemanticsFlag>[SemanticsFlag.scopesRoute],
                         children: <TestSemantics>[
                           TestSemantics(
-                            id: 4,
-                            flags: <SemanticsFlag>[
-                              SemanticsFlag.hasEnabledState,
-                              // isFocusable is delayed by 1 frame.
-                              SemanticsFlag.isFocusable,
-                              SemanticsFlag.isSlider,
+                            id: 7,
+                            children: <TestSemantics>[
+                              TestSemantics(id: 6),
+                              TestSemantics(
+                                id: 5,
+                                flags: <SemanticsFlag>[
+                                  SemanticsFlag.hasEnabledState,
+                                  SemanticsFlag.isFocusable,
+                                  SemanticsFlag.isSlider,
+                                ],
+                                actions: <SemanticsAction>[
+                                  SemanticsAction.didGainAccessibilityFocus,
+                                ],
+                                value: '50%',
+                                increasedValue: '55%',
+                                decreasedValue: '45%',
+                                textDirection: TextDirection.ltr,
+                              ),
                             ],
-                            actions: <SemanticsAction>[
-                              SemanticsAction.focus,
-                              SemanticsAction.didGainAccessibilityFocus,
-                            ],
-                            value: '50%',
-                            increasedValue: '55%',
-                            decreasedValue: '45%',
-                            textDirection: TextDirection.ltr,
-                            children: <TestSemantics>[TestSemantics(id: 5)],
                           ),
                         ],
                       ),
@@ -1715,6 +1743,7 @@ void main() {
               ),
             ],
           ),
+
           ignoreRect: true,
           ignoreTransform: true,
         ),
@@ -1738,17 +1767,25 @@ void main() {
                         flags: <SemanticsFlag>[SemanticsFlag.scopesRoute],
                         children: <TestSemantics>[
                           TestSemantics(
-                            id: 4,
-                            flags: <SemanticsFlag>[
-                              SemanticsFlag.hasEnabledState,
-                              SemanticsFlag.isSlider,
+                            id: 7,
+                            children: <TestSemantics>[
+                              TestSemantics(id: 6),
+                              TestSemantics(
+                                id: 5,
+                                flags: <SemanticsFlag>[
+                                  SemanticsFlag.hasEnabledState,
+                                  SemanticsFlag.isFocusable,
+                                  SemanticsFlag.isSlider,
+                                ],
+                                actions: <SemanticsAction>[
+                                  SemanticsAction.didGainAccessibilityFocus,
+                                ],
+                                value: '50%',
+                                increasedValue: '55%',
+                                decreasedValue: '45%',
+                                textDirection: TextDirection.ltr,
+                              ),
                             ],
-                            actions: <SemanticsAction>[SemanticsAction.didGainAccessibilityFocus],
-                            value: '50%',
-                            increasedValue: '55%',
-                            decreasedValue: '45%',
-                            textDirection: TextDirection.ltr,
-                            children: <TestSemantics>[TestSemantics(id: 5)],
                           ),
                         ],
                       ),
@@ -1807,22 +1844,27 @@ void main() {
                       children: <TestSemantics>[
                         TestSemantics(
                           id: 4,
-                          flags: <SemanticsFlag>[
-                            SemanticsFlag.hasEnabledState,
-                            SemanticsFlag.isEnabled,
-                            SemanticsFlag.isFocusable,
-                            SemanticsFlag.isSlider,
+                          children: <TestSemantics>[
+                            TestSemantics(
+                              id: 5,
+                              flags: <SemanticsFlag>[
+                                SemanticsFlag.hasEnabledState,
+                                SemanticsFlag.isEnabled,
+                                SemanticsFlag.isFocusable,
+                                SemanticsFlag.isSlider,
+                              ],
+                              actions: <SemanticsAction>[
+                                SemanticsAction.increase,
+                                SemanticsAction.decrease,
+                                SemanticsAction.focus,
+                              ],
+                              value: '40',
+                              increasedValue: '60',
+                              decreasedValue: '20',
+                              textDirection: TextDirection.ltr,
+                            ),
+                            TestSemantics(id: 6),
                           ],
-                          actions: <SemanticsAction>[
-                            SemanticsAction.focus,
-                            SemanticsAction.increase,
-                            SemanticsAction.decrease,
-                          ],
-                          value: '40',
-                          increasedValue: '60',
-                          decreasedValue: '20',
-                          textDirection: TextDirection.ltr,
-                          children: <TestSemantics>[TestSemantics(id: 5)],
                         ),
                       ],
                     ),
@@ -1880,23 +1922,28 @@ void main() {
                       children: <TestSemantics>[
                         TestSemantics(
                           id: 4,
-                          flags: <SemanticsFlag>[
-                            SemanticsFlag.hasEnabledState,
-                            SemanticsFlag.isEnabled,
-                            SemanticsFlag.isFocusable,
-                            SemanticsFlag.isSlider,
+                          children: <TestSemantics>[
+                            TestSemantics(
+                              id: 5,
+                              flags: <SemanticsFlag>[
+                                SemanticsFlag.hasEnabledState,
+                                SemanticsFlag.isEnabled,
+                                SemanticsFlag.isFocusable,
+                                SemanticsFlag.isSlider,
+                              ],
+                              actions: <SemanticsAction>[
+                                SemanticsAction.increase,
+                                SemanticsAction.decrease,
+                                SemanticsAction.focus,
+                              ],
+                              label: 'Bingo',
+                              value: '40',
+                              increasedValue: '60',
+                              decreasedValue: '20',
+                              textDirection: TextDirection.ltr,
+                            ),
+                            TestSemantics(id: 6),
                           ],
-                          actions: <SemanticsAction>[
-                            SemanticsAction.focus,
-                            SemanticsAction.increase,
-                            SemanticsAction.decrease,
-                          ],
-                          value: '40',
-                          increasedValue: '60',
-                          decreasedValue: '20',
-                          textDirection: TextDirection.ltr,
-                          label: label,
-                          children: <TestSemantics>[TestSemantics(id: 5)],
                         ),
                       ],
                     ),
@@ -2829,23 +2876,28 @@ void main() {
                         children: <TestSemantics>[
                           TestSemantics(
                             id: 4,
-                            flags: <SemanticsFlag>[
-                              SemanticsFlag.hasEnabledState,
-                              SemanticsFlag.isEnabled,
-                              SemanticsFlag.isFocusable,
-                              SemanticsFlag.isSlider,
+                            children: <TestSemantics>[
+                              TestSemantics(id: 6),
+                              TestSemantics(
+                                id: 5,
+                                flags: <SemanticsFlag>[
+                                  SemanticsFlag.hasEnabledState,
+                                  SemanticsFlag.isEnabled,
+                                  SemanticsFlag.isFocusable,
+                                  SemanticsFlag.isSlider,
+                                ],
+                                actions: <SemanticsAction>[
+                                  SemanticsAction.focus,
+                                  SemanticsAction.increase,
+                                  SemanticsAction.decrease,
+                                  SemanticsAction.didGainAccessibilityFocus,
+                                ],
+                                value: '50%',
+                                increasedValue: '55%',
+                                decreasedValue: '45%',
+                                textDirection: TextDirection.ltr,
+                              ),
                             ],
-                            actions: <SemanticsAction>[
-                              SemanticsAction.focus,
-                              SemanticsAction.increase,
-                              SemanticsAction.decrease,
-                              SemanticsAction.didGainAccessibilityFocus,
-                            ],
-                            value: '50%',
-                            increasedValue: '55%',
-                            decreasedValue: '45%',
-                            textDirection: TextDirection.ltr,
-                            children: <TestSemantics>[TestSemantics(id: 5)],
                           ),
                         ],
                       ),
@@ -2861,7 +2913,7 @@ void main() {
       );
 
       expect(focusNode.hasFocus, isFalse);
-      semanticsOwner.performAction(4, SemanticsAction.didGainAccessibilityFocus);
+      semanticsOwner.performAction(5, SemanticsAction.didGainAccessibilityFocus);
       await tester.pumpAndSettle();
       expect(focusNode.hasFocus, isTrue);
       semantics.dispose();
@@ -2870,9 +2922,13 @@ void main() {
     skip: kIsWeb, // [intended] the web traversal order by using ARIA-OWNS.
   );
 
-  testWidgets('Value indicator appears when it should', (WidgetTester tester) async {
+  // Regression test for https://github.com/flutter/flutter/issues/180767
+  group('Value indicator appears and disappears when it should:', () {
     final baseTheme = ThemeData(platform: TargetPlatform.android, primarySwatch: Colors.blue);
-    SliderThemeData theme = baseTheme.sliderTheme.copyWith(valueIndicatorColor: Colors.red);
+    final SliderThemeData baseSliderTheme = baseTheme.sliderTheme.copyWith(
+      valueIndicatorColor: Colors.red,
+      valueIndicatorShape: const _FixedSizeCircle(),
+    );
     var value = 0.45;
     Widget buildApp({required SliderThemeData sliderTheme, int? divisions, bool enabled = true}) {
       final ValueChanged<double>? onChanged = enabled ? (double d) => value = d : null;
@@ -2899,125 +2955,215 @@ void main() {
       );
     }
 
-    Future<void> expectValueIndicator({
-      required bool isVisible,
+    Future<void> expectValueIndicator(
+      WidgetTester tester, {
+      required bool visibleWhenDragged,
+      required bool visibleWhenReleased,
       required SliderThemeData theme,
       int? divisions,
       bool enabled = true,
-      bool dragged = true,
     }) async {
-      // Discrete enabled widget.
-      await tester.pumpWidget(buildApp(sliderTheme: theme, divisions: divisions, enabled: enabled));
-      final Offset center = tester.getCenter(find.byType(Slider));
-      TestGesture? gesture;
-      if (dragged) {
-        gesture = await tester.startGesture(center);
+      void expectIndicatorVisible(bool isVisible) {
+        // _RenderValueIndicator is the last render object in the tree.
+        final RenderObject valueIndicatorBox = tester.allRenderObjects.last;
+        expect(
+          valueIndicatorBox,
+          isVisible
+              ? (paints
+                  ..circle(color: theme.valueIndicatorColor)
+                  ..paragraph())
+              : isNot(
+                  paints
+                    ..circle(color: theme.valueIndicatorColor)
+                    ..paragraph(),
+                ),
+        );
       }
-      // Wait for value indicator animation to finish.
-      await tester.pumpAndSettle();
 
-      // _RenderValueIndicator is the last render object in the tree.
-      final RenderObject valueIndicatorBox = tester.allRenderObjects.last;
-      expect(
-        valueIndicatorBox,
-        isVisible
-            ? (paints
-                ..path(color: theme.valueIndicatorColor)
-                ..paragraph())
-            : isNot(
-                paints
-                  ..path(color: theme.valueIndicatorColor)
-                  ..paragraph(),
-              ),
-      );
-      if (dragged) {
-        await gesture!.up();
-      }
+      await tester.pumpWidget(buildApp(sliderTheme: theme, divisions: divisions, enabled: enabled));
+      expectIndicatorVisible(visibleWhenReleased);
+
+      final Offset center = tester.getCenter(find.byType(Slider));
+      final TestGesture gesture = await tester.startGesture(center);
+      await tester.pumpAndSettle();
+      expectIndicatorVisible(visibleWhenDragged);
+
+      await gesture.up();
+      await tester.pumpAndSettle();
+      expectIndicatorVisible(visibleWhenReleased);
+
+      // Reset state to avoid state leak.
+      await tester.pumpWidget(Container());
     }
 
-    // Default (showValueIndicator set to onlyForDiscrete).
-    await expectValueIndicator(isVisible: true, theme: theme, divisions: 3);
-    await expectValueIndicator(isVisible: false, theme: theme, divisions: 3, enabled: false);
-    await expectValueIndicator(isVisible: false, theme: theme);
-    await expectValueIndicator(isVisible: false, theme: theme, enabled: false);
-    await expectValueIndicator(isVisible: false, theme: theme, divisions: 3, dragged: false);
-    await expectValueIndicator(
-      isVisible: false,
-      theme: theme,
-      divisions: 3,
-      enabled: false,
-      dragged: false,
-    );
-    await expectValueIndicator(isVisible: false, theme: theme, dragged: false);
-    await expectValueIndicator(isVisible: false, theme: theme, enabled: false, dragged: false);
+    testWidgets('showValueIndicator set to onlyForDiscrete', (WidgetTester tester) async {
+      // The default value is onlyForDiscrete. No modification is needed.
+      final SliderThemeData sliderTheme = baseSliderTheme.copyWith();
+      await expectValueIndicator(
+        tester,
+        theme: sliderTheme,
+        divisions: 3,
+        visibleWhenDragged: true,
+        visibleWhenReleased: false,
+      );
+      await expectValueIndicator(
+        tester,
+        theme: sliderTheme,
+        divisions: 3,
+        enabled: false,
+        visibleWhenDragged: false,
+        visibleWhenReleased: false,
+      );
+      await expectValueIndicator(
+        tester,
+        theme: sliderTheme,
+        visibleWhenDragged: false,
+        visibleWhenReleased: false,
+      );
+      await expectValueIndicator(
+        tester,
+        theme: sliderTheme,
+        enabled: false,
+        visibleWhenDragged: false,
+        visibleWhenReleased: false,
+      );
+    });
 
-    // With showValueIndicator set to onlyForContinuous.
-    theme = theme.copyWith(showValueIndicator: ShowValueIndicator.onlyForContinuous);
-    await expectValueIndicator(isVisible: false, theme: theme, divisions: 3);
-    await expectValueIndicator(isVisible: false, theme: theme, divisions: 3, enabled: false);
-    await expectValueIndicator(isVisible: true, theme: theme);
-    await expectValueIndicator(isVisible: false, theme: theme, enabled: false);
-    await expectValueIndicator(isVisible: false, theme: theme, divisions: 3, dragged: false);
-    await expectValueIndicator(
-      isVisible: false,
-      theme: theme,
-      divisions: 3,
-      enabled: false,
-      dragged: false,
-    );
-    await expectValueIndicator(isVisible: false, theme: theme, dragged: false);
-    await expectValueIndicator(isVisible: false, theme: theme, enabled: false, dragged: false);
+    testWidgets('showValueIndicator set to onlyForContinuous', (WidgetTester tester) async {
+      final SliderThemeData sliderTheme = baseSliderTheme.copyWith(
+        showValueIndicator: ShowValueIndicator.onlyForContinuous,
+      );
+      await expectValueIndicator(
+        tester,
+        theme: sliderTheme,
+        divisions: 3,
+        visibleWhenDragged: false,
+        visibleWhenReleased: false,
+      );
+      await expectValueIndicator(
+        tester,
+        theme: sliderTheme,
+        divisions: 3,
+        enabled: false,
+        visibleWhenDragged: false,
+        visibleWhenReleased: false,
+      );
+      await expectValueIndicator(
+        tester,
+        theme: sliderTheme,
+        visibleWhenDragged: true,
+        visibleWhenReleased: false,
+      );
+      await expectValueIndicator(
+        tester,
+        theme: sliderTheme,
+        enabled: false,
+        visibleWhenDragged: false,
+        visibleWhenReleased: false,
+      );
+    });
 
-    // discrete enabled widget with showValueIndicator set to onDrag.
-    theme = theme.copyWith(showValueIndicator: ShowValueIndicator.onDrag);
-    await expectValueIndicator(isVisible: true, theme: theme, divisions: 3);
-    await expectValueIndicator(isVisible: false, theme: theme, divisions: 3, enabled: false);
-    await expectValueIndicator(isVisible: true, theme: theme);
-    await expectValueIndicator(isVisible: false, theme: theme, enabled: false);
-    await expectValueIndicator(isVisible: false, theme: theme, divisions: 3, dragged: false);
-    await expectValueIndicator(
-      isVisible: false,
-      theme: theme,
-      divisions: 3,
-      enabled: false,
-      dragged: false,
-    );
-    await expectValueIndicator(isVisible: false, theme: theme, dragged: false);
-    await expectValueIndicator(isVisible: false, theme: theme, enabled: false, dragged: false);
+    testWidgets('showValueIndicator set to onDrag', (WidgetTester tester) async {
+      final SliderThemeData sliderTheme = baseSliderTheme.copyWith(
+        showValueIndicator: ShowValueIndicator.onDrag,
+      );
+      await expectValueIndicator(
+        tester,
+        theme: sliderTheme,
+        divisions: 3,
+        visibleWhenDragged: true,
+        visibleWhenReleased: false,
+      );
+      await expectValueIndicator(
+        tester,
+        theme: sliderTheme,
+        divisions: 3,
+        enabled: false,
+        visibleWhenDragged: false,
+        visibleWhenReleased: false,
+      );
+      await expectValueIndicator(
+        tester,
+        theme: sliderTheme,
+        visibleWhenDragged: true,
+        visibleWhenReleased: false,
+      );
+      await expectValueIndicator(
+        tester,
+        theme: sliderTheme,
+        enabled: false,
+        visibleWhenDragged: false,
+        visibleWhenReleased: false,
+      );
+    });
 
-    // discrete enabled widget with showValueIndicator set to never.
-    theme = theme.copyWith(showValueIndicator: ShowValueIndicator.never);
-    await expectValueIndicator(isVisible: false, theme: theme, divisions: 3);
-    await expectValueIndicator(isVisible: false, theme: theme, divisions: 3, enabled: false);
-    await expectValueIndicator(isVisible: false, theme: theme);
-    await expectValueIndicator(isVisible: false, theme: theme, enabled: false);
-    await expectValueIndicator(isVisible: false, theme: theme, divisions: 3, dragged: false);
-    await expectValueIndicator(
-      isVisible: false,
-      theme: theme,
-      divisions: 3,
-      enabled: false,
-      dragged: false,
-    );
-    await expectValueIndicator(isVisible: false, theme: theme, dragged: false);
-    await expectValueIndicator(isVisible: false, theme: theme, enabled: false, dragged: false);
+    testWidgets('showValueIndicator set to never', (WidgetTester tester) async {
+      final SliderThemeData sliderTheme = baseSliderTheme.copyWith(
+        showValueIndicator: ShowValueIndicator.never,
+      );
+      await expectValueIndicator(
+        tester,
+        theme: sliderTheme,
+        divisions: 3,
+        visibleWhenDragged: false,
+        visibleWhenReleased: false,
+      );
+      await expectValueIndicator(
+        tester,
+        theme: sliderTheme,
+        divisions: 3,
+        enabled: false,
+        visibleWhenDragged: false,
+        visibleWhenReleased: false,
+      );
+      await expectValueIndicator(
+        tester,
+        theme: sliderTheme,
+        visibleWhenDragged: false,
+        visibleWhenReleased: false,
+      );
+      await expectValueIndicator(
+        tester,
+        theme: sliderTheme,
+        enabled: false,
+        visibleWhenDragged: false,
+        visibleWhenReleased: false,
+      );
+    });
 
-    // discrete enabled widget with showValueIndicator set to alwaysVisible.
-    theme = theme.copyWith(showValueIndicator: ShowValueIndicator.alwaysVisible);
-    await expectValueIndicator(isVisible: true, theme: theme, divisions: 3);
-    await expectValueIndicator(isVisible: true, theme: theme, divisions: 3, enabled: false);
-    await expectValueIndicator(isVisible: true, theme: theme);
-    await expectValueIndicator(isVisible: true, theme: theme, enabled: false);
-    await expectValueIndicator(isVisible: true, theme: theme, divisions: 3, dragged: false);
-    await expectValueIndicator(
-      isVisible: true,
-      theme: theme,
-      divisions: 3,
-      enabled: false,
-      dragged: false,
-    );
-    await expectValueIndicator(isVisible: true, theme: theme, dragged: false);
-    await expectValueIndicator(isVisible: true, theme: theme, enabled: false, dragged: false);
+    testWidgets('showValueIndicator set to alwaysVisible', (WidgetTester tester) async {
+      final SliderThemeData sliderTheme = baseSliderTheme.copyWith(
+        showValueIndicator: ShowValueIndicator.alwaysVisible,
+      );
+      await expectValueIndicator(
+        tester,
+        theme: sliderTheme,
+        divisions: 3,
+        visibleWhenDragged: true,
+        visibleWhenReleased: true,
+      );
+      await expectValueIndicator(
+        tester,
+        theme: sliderTheme,
+        divisions: 3,
+        enabled: false,
+        visibleWhenDragged: false,
+        visibleWhenReleased: false,
+      );
+      await expectValueIndicator(
+        tester,
+        theme: sliderTheme,
+        visibleWhenDragged: true,
+        visibleWhenReleased: true,
+      );
+      await expectValueIndicator(
+        tester,
+        theme: sliderTheme,
+        enabled: false,
+        visibleWhenDragged: false,
+        visibleWhenReleased: false,
+      );
+    });
   });
 
   testWidgets("Slider doesn't start any animations after dispose", (WidgetTester tester) async {
@@ -3230,9 +3376,8 @@ void main() {
           textDirection: TextDirection.ltr,
           child: StatefulBuilder(
             builder: (BuildContext context, StateSetter setState) {
-              final SliderThemeData sliderTheme = SliderTheme.of(
-                context,
-              ).copyWith(tickMarkShape: TallSliderTickMarkShape());
+              final SliderThemeData sliderTheme = SliderTheme.of(context)
+                  .copyWith(tickMarkShape: TallSliderTickMarkShape());
               return Material(
                 child: Center(
                   child: IntrinsicHeight(
@@ -3505,9 +3650,8 @@ void main() {
           textDirection: TextDirection.ltr,
           child: Material(
             child: Center(
-              child: SizedBox(
-                height: 10.0,
-                width: 10.0,
+              child: SizedBox.square(
+                dimension: 10.0,
                 child: Slider(
                   value: sliderValue,
                   label: 'label',
@@ -3546,11 +3690,7 @@ void main() {
           textDirection: TextDirection.ltr,
           child: Material(
             child: Center(
-              child: SizedBox(
-                height: 10.0,
-                width: 10.0,
-                child: Slider(value: 0.5, onChanged: null),
-              ),
+              child: SizedBox.square(dimension: 10.0, child: Slider(value: 0.5, onChanged: null)),
             ),
           ),
         ),
@@ -3738,9 +3878,8 @@ void main() {
                       dragStarted = true;
                     },
                     child: MediaQuery(
-                      data: MediaQuery.of(
-                        context,
-                      ).copyWith(gestureSettings: const DeviceGestureSettings(touchSlop: 20)),
+                      data: MediaQuery.of(context)
+                          .copyWith(gestureSettings: const DeviceGestureSettings(touchSlop: 20)),
                       child: Slider(
                         value: value,
                         key: sliderKey,
@@ -3794,9 +3933,8 @@ void main() {
                       dragStarted = true;
                     },
                     child: MediaQuery(
-                      data: MediaQuery.of(
-                        context,
-                      ).copyWith(gestureSettings: const DeviceGestureSettings(touchSlop: 10)),
+                      data: MediaQuery.of(context)
+                          .copyWith(gestureSettings: const DeviceGestureSettings(touchSlop: 10)),
                       child: Slider(
                         value: value,
                         key: sliderKey,
@@ -3926,72 +4064,70 @@ void main() {
     );
   });
 
-  testWidgets(
-    'Overlay appear only when hovered on the thumb on desktop',
-    (WidgetTester tester) async {
-      var value = 0.5;
-      const overlayColor = Color(0xffff0000);
+  testWidgets('Overlay appear only when hovered on the thumb on desktop', (
+    WidgetTester tester,
+  ) async {
+    var value = 0.5;
+    const overlayColor = Color(0xffff0000);
 
-      Widget buildApp({bool enabled = true}) {
-        return MaterialApp(
-          home: Material(
-            child: Center(
-              child: StatefulBuilder(
-                builder: (BuildContext context, StateSetter setState) {
-                  return Slider(
-                    value: value,
-                    overlayColor: const MaterialStatePropertyAll<Color?>(overlayColor),
-                    onChanged: enabled
-                        ? (double newValue) {
-                            setState(() {
-                              value = newValue;
-                            });
-                          }
-                        : null,
-                  );
-                },
-              ),
+    Widget buildApp({bool enabled = true}) {
+      return MaterialApp(
+        home: Material(
+          child: Center(
+            child: StatefulBuilder(
+              builder: (BuildContext context, StateSetter setState) {
+                return Slider(
+                  value: value,
+                  overlayColor: const MaterialStatePropertyAll<Color?>(overlayColor),
+                  onChanged: enabled
+                      ? (double newValue) {
+                          setState(() {
+                            value = newValue;
+                          });
+                        }
+                      : null,
+                );
+              },
             ),
           ),
-        );
-      }
-
-      await tester.pumpWidget(buildApp());
-
-      // Slider does not have overlay when enabled and not hovered.
-      await tester.pumpAndSettle();
-      expect(
-        Material.of(tester.element(find.byType(Slider))),
-        isNot(paints..circle(color: overlayColor)),
+        ),
       );
+    }
 
-      // Hover on the slider but outside the thumb.
-      final TestGesture gesture = await tester.createGesture(kind: PointerDeviceKind.mouse);
-      await gesture.addPointer();
-      await gesture.moveTo(tester.getTopLeft(find.byType(Slider)));
+    await tester.pumpWidget(buildApp());
 
-      await tester.pumpWidget(buildApp());
-      await tester.pumpAndSettle();
-      expect(
-        Material.of(tester.element(find.byType(Slider))),
-        isNot(paints..circle(color: overlayColor)),
-      );
+    // Slider does not have overlay when enabled and not hovered.
+    await tester.pumpAndSettle();
+    expect(
+      Material.of(tester.element(find.byType(Slider))),
+      isNot(paints..circle(color: overlayColor)),
+    );
 
-      // Hover on the thumb.
-      await gesture.moveTo(tester.getCenter(find.byType(Slider)));
-      await tester.pumpAndSettle();
-      expect(Material.of(tester.element(find.byType(Slider))), paints..circle(color: overlayColor));
+    // Hover on the slider but outside the thumb.
+    final TestGesture gesture = await tester.createGesture(kind: PointerDeviceKind.mouse);
+    await gesture.addPointer();
+    await gesture.moveTo(tester.getTopLeft(find.byType(Slider)));
 
-      // Hover on the slider but outside the thumb.
-      await gesture.moveTo(tester.getBottomRight(find.byType(Slider)));
-      await tester.pumpAndSettle();
-      expect(
-        Material.of(tester.element(find.byType(Slider))),
-        isNot(paints..circle(color: overlayColor)),
-      );
-    },
-    variant: TargetPlatformVariant.desktop(),
-  );
+    await tester.pumpWidget(buildApp());
+    await tester.pumpAndSettle();
+    expect(
+      Material.of(tester.element(find.byType(Slider))),
+      isNot(paints..circle(color: overlayColor)),
+    );
+
+    // Hover on the thumb.
+    await gesture.moveTo(tester.getCenter(find.byType(Slider)));
+    await tester.pumpAndSettle();
+    expect(Material.of(tester.element(find.byType(Slider))), paints..circle(color: overlayColor));
+
+    // Hover on the slider but outside the thumb.
+    await gesture.moveTo(tester.getBottomRight(find.byType(Slider)));
+    await tester.pumpAndSettle();
+    expect(
+      Material.of(tester.element(find.byType(Slider))),
+      isNot(paints..circle(color: overlayColor)),
+    );
+  }, variant: TargetPlatformVariant.desktop());
 
   testWidgets('Overlay remains when Slider is in focus on desktop', (WidgetTester tester) async {
     var value = 0.5;
@@ -4060,155 +4196,151 @@ void main() {
   }, variant: TargetPlatformVariant.desktop());
 
   // Regression test for https://github.com/flutter/flutter/issues/123313, which only occurs on desktop platforms.
-  testWidgets(
-    'Value indicator disappears after adjusting the slider on desktop',
-    (WidgetTester tester) async {
-      final theme = ThemeData();
-      const currentValue = 0.5;
-      await tester.pumpWidget(
-        MaterialApp(
-          theme: theme,
-          home: Material(
-            child: Center(
-              child: Slider(
-                value: currentValue,
-                divisions: 5,
-                label: currentValue.toStringAsFixed(1),
-                onChanged: (_) {},
-              ),
+  testWidgets('Value indicator disappears after adjusting the slider on desktop', (
+    WidgetTester tester,
+  ) async {
+    final theme = ThemeData();
+    const currentValue = 0.5;
+    await tester.pumpWidget(
+      MaterialApp(
+        theme: theme,
+        home: Material(
+          child: Center(
+            child: Slider(
+              value: currentValue,
+              divisions: 5,
+              label: currentValue.toStringAsFixed(1),
+              onChanged: (_) {},
             ),
           ),
         ),
-      );
+      ),
+    );
 
-      // Slider does not show value indicator initially.
-      await tester.pumpAndSettle();
-      RenderBox valueIndicatorBox = tester.renderObject(find.byType(Overlay));
-      expect(
-        valueIndicatorBox,
-        isNot(
-          paints
-            ..scale()
-            ..path(color: theme.colorScheme.primary),
-        ),
-      );
-
-      final Offset sliderCenter = tester.getCenter(find.byType(Slider));
-      final tapLocation = Offset(sliderCenter.dx + 50, sliderCenter.dy);
-
-      // Tap the slider by mouse to bring up the value indicator.
-      await tester.tapAt(tapLocation, kind: PointerDeviceKind.mouse);
-      await tester.pumpAndSettle();
-
-      // Value indicator is visible.
-      valueIndicatorBox = tester.renderObject(find.byType(Overlay));
-      expect(
-        valueIndicatorBox,
+    // Slider does not show value indicator initially.
+    await tester.pumpAndSettle();
+    RenderBox valueIndicatorBox = tester.renderObject(find.byType(Overlay));
+    expect(
+      valueIndicatorBox,
+      isNot(
         paints
           ..scale()
           ..path(color: theme.colorScheme.primary),
-      );
+      ),
+    );
 
-      // Wait for the value indicator to disappear.
-      await tester.pumpAndSettle(const Duration(seconds: 2));
+    final Offset sliderCenter = tester.getCenter(find.byType(Slider));
+    final tapLocation = Offset(sliderCenter.dx + 50, sliderCenter.dy);
 
-      // Value indicator is no longer visible.
-      expect(
-        valueIndicatorBox,
-        isNot(
-          paints
-            ..scale()
-            ..path(color: theme.colorScheme.primary),
+    // Tap the slider by mouse to bring up the value indicator.
+    await tester.tapAt(tapLocation, kind: PointerDeviceKind.mouse);
+    await tester.pumpAndSettle();
+
+    // Value indicator is visible.
+    valueIndicatorBox = tester.renderObject(find.byType(Overlay));
+    expect(
+      valueIndicatorBox,
+      paints
+        ..scale()
+        ..path(color: theme.colorScheme.primary),
+    );
+
+    // Wait for the value indicator to disappear.
+    await tester.pumpAndSettle(const Duration(seconds: 2));
+
+    // Value indicator is no longer visible.
+    expect(
+      valueIndicatorBox,
+      isNot(
+        paints
+          ..scale()
+          ..path(color: theme.colorScheme.primary),
+      ),
+    );
+  }, variant: TargetPlatformVariant.desktop());
+
+  testWidgets('Value indicator remains when Slider is in focus on desktop', (
+    WidgetTester tester,
+  ) async {
+    var value = 0.5;
+    final focusNode = FocusNode();
+    addTearDown(focusNode.dispose);
+
+    Widget buildApp({bool enabled = true}) {
+      return MaterialApp(
+        theme: ThemeData(
+          sliderTheme: const SliderThemeData(showValueIndicator: ShowValueIndicator.always),
         ),
-      );
-    },
-    variant: TargetPlatformVariant.desktop(),
-  );
-
-  testWidgets(
-    'Value indicator remains when Slider is in focus on desktop',
-    (WidgetTester tester) async {
-      var value = 0.5;
-      final focusNode = FocusNode();
-      addTearDown(focusNode.dispose);
-
-      Widget buildApp({bool enabled = true}) {
-        return MaterialApp(
-          theme: ThemeData(
-            sliderTheme: const SliderThemeData(showValueIndicator: ShowValueIndicator.always),
-          ),
-          home: Material(
-            child: Center(
-              child: StatefulBuilder(
-                builder: (BuildContext context, StateSetter setState) {
-                  return Slider(
-                    value: value,
-                    focusNode: focusNode,
-                    divisions: 5,
-                    label: value.toStringAsFixed(1),
-                    onChanged: enabled
-                        ? (double newValue) {
-                            setState(() {
-                              value = newValue;
-                            });
-                          }
-                        : null,
-                  );
-                },
-              ),
+        home: Material(
+          child: Center(
+            child: StatefulBuilder(
+              builder: (BuildContext context, StateSetter setState) {
+                return Slider(
+                  value: value,
+                  focusNode: focusNode,
+                  divisions: 5,
+                  label: value.toStringAsFixed(1),
+                  onChanged: enabled
+                      ? (double newValue) {
+                          setState(() {
+                            value = newValue;
+                          });
+                        }
+                      : null,
+                );
+              },
             ),
           ),
-        );
-      }
-
-      await tester.pumpWidget(buildApp());
-
-      // Slider does not show value indicator without focus.
-      await tester.pumpAndSettle();
-      expect(focusNode.hasFocus, false);
-      RenderBox valueIndicatorBox = tester.renderObject(find.byType(Overlay));
-      expect(
-        valueIndicatorBox,
-        isNot(
-          paints
-            ..path(color: const Color(0xff000000))
-            ..paragraph(),
         ),
       );
+    }
 
-      final Offset sliderCenter = tester.getCenter(find.byType(Slider));
-      final tapLocation = Offset(sliderCenter.dx + 50, sliderCenter.dy);
+    await tester.pumpWidget(buildApp());
 
-      // Tap somewhere to bring value indicator.
-      final TestGesture gesture = await tester.createGesture(kind: PointerDeviceKind.mouse);
-      await gesture.addPointer();
-      await gesture.down(tapLocation);
-      await gesture.up();
-      focusNode.requestFocus();
-      await tester.pumpAndSettle();
-      expect(focusNode.hasFocus, true);
-      valueIndicatorBox = tester.renderObject(find.byType(Overlay));
-      expect(
-        valueIndicatorBox,
+    // Slider does not show value indicator without focus.
+    await tester.pumpAndSettle();
+    expect(focusNode.hasFocus, false);
+    RenderBox valueIndicatorBox = tester.renderObject(find.byType(Overlay));
+    expect(
+      valueIndicatorBox,
+      isNot(
         paints
           ..path(color: const Color(0xff000000))
           ..paragraph(),
-      );
+      ),
+    );
 
-      focusNode.unfocus();
-      await tester.pumpAndSettle();
-      expect(focusNode.hasFocus, false);
-      expect(
-        valueIndicatorBox,
-        isNot(
-          paints
-            ..path(color: const Color(0xff000000))
-            ..paragraph(),
-        ),
-      );
-    },
-    variant: TargetPlatformVariant.desktop(),
-  );
+    final Offset sliderCenter = tester.getCenter(find.byType(Slider));
+    final tapLocation = Offset(sliderCenter.dx + 50, sliderCenter.dy);
+
+    // Tap somewhere to bring value indicator.
+    final TestGesture gesture = await tester.createGesture(kind: PointerDeviceKind.mouse);
+    await gesture.addPointer();
+    await gesture.down(tapLocation);
+    await gesture.up();
+    focusNode.requestFocus();
+    await tester.pumpAndSettle();
+    expect(focusNode.hasFocus, true);
+    valueIndicatorBox = tester.renderObject(find.byType(Overlay));
+    expect(
+      valueIndicatorBox,
+      paints
+        ..path(color: const Color(0xff000000))
+        ..paragraph(),
+    );
+
+    focusNode.unfocus();
+    await tester.pumpAndSettle();
+    expect(focusNode.hasFocus, false);
+    expect(
+      valueIndicatorBox,
+      isNot(
+        paints
+          ..path(color: const Color(0xff000000))
+          ..paragraph(),
+      ),
+    );
+  }, variant: TargetPlatformVariant.desktop());
 
   testWidgets('showValueIndicator takes priority over theme', (WidgetTester tester) async {
     Widget buildApp({
@@ -5141,9 +5273,8 @@ void main() {
 
     RenderBox sliderRenderBox() {
       return tester.allRenderObjects.firstWhere(
-            (RenderObject object) => object.runtimeType.toString() == '_RenderSlider',
-          )
-          as RenderBox;
+        (RenderObject object) => object.runtimeType.toString() == '_RenderSlider',
+      ) as RenderBox;
     }
 
     // Test Slider height and tracks spacing with zero padding.
@@ -5534,4 +5665,49 @@ void main() {
     );
     expect(tester.getSize(find.byType(Slider)), Size.zero);
   });
+}
+
+// A slider value indicator that's a circle with a fixed size and
+// does not animate at all.
+//
+// This allows test cases to verify whether a `Slider` removes the value
+// indicator painter after the animation is dismissed (a more strict requirement
+// than "painting nothing"). The default value indicator shape is not suitable
+// for this job since it does not paint anything when animation is dismissed.
+class _FixedSizeCircle extends SliderComponentShape {
+  const _FixedSizeCircle();
+
+  static const circleDiameter = 40.0;
+
+  @override
+  Size getPreferredSize(
+    bool isEnabled,
+    bool isDiscrete, {
+    TextPainter? labelPainter,
+    double? textScaleFactor,
+  }) => const Size.square(circleDiameter);
+
+  @override
+  void paint(
+    PaintingContext context,
+    Offset center, {
+    required Animation<double> activationAnimation,
+    required Animation<double> enableAnimation,
+    required bool isDiscrete,
+    required TextPainter labelPainter,
+    required RenderBox parentBox,
+    required SliderThemeData sliderTheme,
+    required TextDirection textDirection,
+    required double value,
+    required double textScaleFactor,
+    required Size sizeWithOverflow,
+  }) {
+    final Canvas canvas = context.canvas;
+    final paint = Paint()
+      ..color = sliderTheme.valueIndicatorColor ?? Colors.purple
+      ..style = PaintingStyle.fill;
+
+    canvas.drawCircle(center, circleDiameter / 2, paint);
+    labelPainter.paint(canvas, center);
+  }
 }

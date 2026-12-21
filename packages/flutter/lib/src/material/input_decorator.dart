@@ -6,6 +6,7 @@
 ///
 /// @docImport 'dropdown.dart';
 /// @docImport 'ink_well.dart';
+/// @docImport 'tabs.dart';
 /// @docImport 'text_field.dart';
 /// @docImport 'text_form_field.dart';
 library;
@@ -113,7 +114,7 @@ class _InputBorderTween extends Tween<InputBorder> {
 // Passes the _InputBorderGap parameters along to an InputBorder's paint method.
 class _InputBorderPainter extends CustomPainter {
   _InputBorderPainter({
-    required Listenable repaint,
+    required super.repaint,
     required this.borderAnimation,
     required this.border,
     required this.gapAnimation,
@@ -122,7 +123,7 @@ class _InputBorderPainter extends CustomPainter {
     required this.fillColor,
     required this.hoverAnimation,
     required this.hoverColorTween,
-  }) : super(repaint: repaint);
+  });
 
   final Animation<double> borderAnimation;
   final _InputBorderTween border;
@@ -141,12 +142,14 @@ class _InputBorderPainter extends CustomPainter {
     final Rect canvasRect = Offset.zero & size;
     final Color blendedFillColor = blendedColor;
     if (blendedFillColor.alpha > 0) {
-      canvas.drawPath(
-        borderValue.getOuterPath(canvasRect, textDirection: textDirection),
-        Paint()
-          ..color = blendedFillColor
-          ..style = PaintingStyle.fill,
-      );
+      final paint = Paint()
+        ..color = blendedFillColor
+        ..style = PaintingStyle.fill;
+      if (borderValue.preferPaintInterior) {
+        borderValue.paintInterior(canvas, canvasRect, paint, textDirection: textDirection);
+      } else {
+        canvas.drawPath(borderValue.getOuterPath(canvasRect, textDirection: textDirection), paint);
+      }
     }
 
     borderValue.paint(
@@ -720,20 +723,14 @@ class _RenderDecorationLayout {
 class _RenderDecoration extends RenderBox
     with SlottedContainerRenderObjectMixin<_DecorationSlot, RenderBox> {
   _RenderDecoration({
-    required _Decoration decoration,
-    required TextDirection textDirection,
-    required TextBaseline textBaseline,
-    required bool isFocused,
-    required bool expands,
-    required bool material3,
-    TextAlignVertical? textAlignVertical,
-  }) : _decoration = decoration,
-       _textDirection = textDirection,
-       _textBaseline = textBaseline,
-       _textAlignVertical = textAlignVertical,
-       _isFocused = isFocused,
-       _expands = expands,
-       _material3 = material3;
+    required this._decoration,
+    required this._textDirection,
+    required this._textBaseline,
+    required this._isFocused,
+    required this._expands,
+    required this._material3,
+    this._textAlignVertical,
+  });
 
   // TODO(bleroux): consider defining this value as a Material token and making it
   // configurable by InputDecorationThemeData.
@@ -1608,7 +1605,7 @@ class _RenderDecoration extends RenderBox
       // +1 shifts the range of x from (-1.0, 1.0) to (0.0, 2.0).
       final double floatAlign = decoration.floatingLabelAlignment._x + 1;
       final double floatWidth = labelWidth * _kFinalLabelScale;
-      final double borderWeight = decoration.border.borderSide.width;
+      final BorderSide borderSide = decoration.border.borderSide;
       final double t = decoration.floatingLabelProgress;
       // The center of the outline border label ends up a little below the
       // center of the top border line.
@@ -1616,7 +1613,7 @@ class _RenderDecoration extends RenderBox
       // Temporary opt-in fix for https://github.com/flutter/flutter/issues/54028
       // Center the scaled label relative to the border.
       final double outlinedFloatingY =
-          (-labelHeight * _kFinalLabelScale) / 2.0 + borderWeight / 2.0;
+          (-labelHeight * _kFinalLabelScale) / 2.0 - borderSide.strokeOffset / 2.0;
       final double floatingY = isOutlineBorder
           ? outlinedFloatingY
           : contentPadding.top + _densityOffset.dy / 2;
@@ -2594,9 +2591,8 @@ class _InputDecoratorState extends State<InputDecorator> with TickerProviderStat
       contentPadding = decorationContentPadding ?? EdgeInsetsDirectional.zero;
     } else if (!border.isOutline) {
       // 4.0: the vertical gap between the inline elements and the floating label.
-      floatingLabelHeight = MediaQuery.textScalerOf(
-        context,
-      ).scale(4.0 + 0.75 * labelStyle.fontSize!);
+      floatingLabelHeight = MediaQuery.textScalerOf(context)
+          .scale(4.0 + 0.75 * labelStyle.fontSize!);
       if (decoration.filled ?? false) {
         contentPadding =
             decorationContentPadding ??
@@ -2678,11 +2674,24 @@ class _InputDecoratorState extends State<InputDecorator> with TickerProviderStat
       expands: widget.expands,
     );
 
+    // Pass error text to semantics so screen readers announce it along with
+    // the input field (via aria-description on web). The hintText is already
+    // in the semantics tree via the hint Text widget that merges up through
+    // _RenderDecoration's childSemanticsConfigurationDelegate, so we only
+    // need to add errorText here. Adding hintText would cause duplication.
+    // TODO(flutter-zl): A follow-up using aria-describedby with element IDs
+    // will address complex cases (custom error widgets, errors outside
+    // InputDecoration, custom announcement ordering). See
+    // https://github.com/flutter/flutter/issues/180496#issuecomment-3713178684.
+    final String? semanticsHint = decoration.errorText;
+
+    final Widget result = Semantics(hint: semanticsHint, child: decorator);
+
     final BoxConstraints? constraints = decoration.constraints;
     if (constraints != null) {
-      return ConstrainedBox(constraints: constraints, child: decorator);
+      return ConstrainedBox(constraints: constraints, child: result);
     }
-    return decorator;
+    return result;
   }
 }
 

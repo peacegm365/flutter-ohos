@@ -118,7 +118,7 @@ class RenderTarget final {
   RenderTarget& SetStencilAttachment(
       std::optional<StencilAttachment> attachment);
 
-  size_t GetMaxColorAttacmentBindIndex() const;
+  size_t GetMaxColorAttachmentBindIndex() const;
 
   const std::optional<DepthAttachment>& GetDepthAttachment() const;
 
@@ -200,6 +200,9 @@ class RenderTargetAllocator {
   ///
   ///        This may be used to deallocate any unused textures.
   virtual void End();
+
+  /// @brief Drop all cached render target textures immediately.
+  virtual void Clear() {}
 
  private:
   std::shared_ptr<Allocator> allocator_;

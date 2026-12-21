@@ -23,7 +23,7 @@ void main() {
     // When a MissingPluginException is thrown, it is caught and a null response
     // is returned.
     expect(response, isNull);
-  }, skip: kIsWeb); // [intended]
+  });
 
   for (final returnValue in <bool?>[false, true, null]) {
     test('Scribe.isStylusHandwritingAvailable calls through to platform channel', () async {
@@ -80,7 +80,7 @@ void main() {
       return Future<void>.value();
     });
 
-    Scribe.startStylusHandwriting();
+    await Scribe.startStylusHandwriting();
     expect(calls, hasLength(1));
     expect(calls.first.method, 'Scribe.startStylusHandwriting');
   }, skip: kIsWeb); // [intended]

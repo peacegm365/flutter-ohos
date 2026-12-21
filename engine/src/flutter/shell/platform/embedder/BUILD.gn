@@ -167,6 +167,8 @@ template("embedder_source_set") {
 
     if (embedder_enable_vulkan) {
       sources += [
+        "embedder_external_texture_vulkan.cc",
+        "embedder_external_texture_vulkan.h",
         "embedder_surface_vulkan.cc",
         "embedder_surface_vulkan.h",
       ]
@@ -176,6 +178,7 @@ template("embedder_source_set") {
           "embedder_surface_vulkan_impeller.cc",
           "embedder_surface_vulkan_impeller.h",
         ]
+        deps += [ "//flutter/impeller/display_list" ]
       }
 
       deps += [
@@ -252,12 +255,16 @@ test_fixtures("fixtures") {
     "fixtures/dpr_noxform.png",
     "fixtures/dpr_xform.png",
     "fixtures/gradient.png",
+    "fixtures/impeller_render_platform_view.png",
     "fixtures/impeller_test.png",
     "fixtures/impeller_text_test.png",
     "fixtures/vk_dpr_noxform.png",
     "fixtures/vk_gradient.png",
     "fixtures/gradient_metal.png",
+    "fixtures/external_texture_impeller.png",
     "fixtures/external_texture_metal.png",
+    "fixtures/external_texture_nv12.png",
+    "fixtures/texture.nv12",
     "fixtures/gradient_xform.png",
     "fixtures/scene_without_custom_compositor.png",
     "fixtures/scene_without_custom_compositor_with_xform.png",
@@ -318,6 +325,8 @@ if (enable_unittests) {
 
     if (test_enable_gl) {
       sources += [
+        "//flutter/impeller/renderer/backend/gles/test/mock_gles.cc",
+        "//flutter/impeller/renderer/backend/gles/test/mock_gles.h",
         "tests/embedder_test_backingstore_producer_gl.cc",
         "tests/embedder_test_backingstore_producer_gl.h",
         "tests/embedder_test_compositor_gl.cc",
@@ -325,9 +334,11 @@ if (enable_unittests) {
         "tests/embedder_test_context_gl.cc",
         "tests/embedder_test_context_gl.h",
         "tests/embedder_test_gl.cc",
+        "tests/embedder_test_surface_gl_impeller.cc",
       ]
 
       public_deps += [
+        "//flutter/impeller/renderer/backend/gles",
         "//flutter/testing:opengl",
         "//flutter/third_party/vulkan-deps/vulkan-headers/src:vulkan_headers",
       ]
@@ -457,7 +468,8 @@ shared_library("flutter_engine_library") {
     ldflags += [ "-Wl,-install_name,@rpath/FlutterEmbedder.framework/$_framework_binary_subpath" ]
   }
   if (is_linux) {
-    ldflags += [ "-Wl,--version-script=" + rebase_path("embedder_exports.lst") ]
+    ldflags += [ "-Wl,--version-script=" +
+                 rebase_path("embedder_exports.lst", root_build_dir) ]
   }
   if (is_ohos) {
     ldflags += [ "-Wl,--version-script=" + rebase_path("embedder_exports.lst") ]
