@@ -44,9 +44,7 @@ export 'package:vector_math/vector_math_64.dart' show Matrix4;
 
 export 'autofill.dart' show AutofillConfiguration, AutofillScope;
 export 'text_editing.dart' show TextSelection;
-
-// TODO(a14n): the following export leads to Segmentation fault, see https://github.com/flutter/flutter/issues/106332
-// export 'text_editing_delta.dart' show TextEditingDelta;
+export 'text_editing_delta.dart' show TextEditingDelta;
 
 /// Indicates how to handle the intelligent replacement of dashes in text input.
 ///
@@ -102,13 +100,17 @@ enum SmartQuotesType {
 /// can specify whether it supports decimal numbers and/or signed numbers.
 @immutable
 class TextInputType {
-  const TextInputType._(this.index) : signed = null, decimal = null;
+  const TextInputType._(this.index) : signed = null, decimal = null, password = null;
 
   /// Optimize for numerical information.
   ///
   /// Requests a numeric keyboard with additional settings.
-  /// The [signed] and [decimal] parameters are optional.
-  const TextInputType.numberWithOptions({this.signed = false, this.decimal = false}) : index = 2;
+  /// The [signed], [decimal], and [password] parameters are optional.
+  const TextInputType.numberWithOptions({
+    this.signed = false,
+    this.decimal = false,
+    this.password = false,
+  }) : index = 2;
 
   /// Enum value index, corresponds to one of the [values].
   final int index;
@@ -124,6 +126,16 @@ class TextInputType {
   /// This flag is only used for the [number] input type, otherwise `null`.
   /// Use `const TextInputType.numberWithOptions(decimal: true)` to set this.
   final bool? decimal;
+
+  /// The number is a password.
+  ///
+  /// This flag is only used for the [number] input type, otherwise `null`.
+  /// Use `const TextInputType.numberWithOptions(password: true)` to set this.
+  ///
+  /// On Android, this adds
+  /// [TYPE_NUMBER_VARIATION_PASSWORD](https://developer.android.com/reference/android/text/InputType#TYPE_NUMBER_VARIATION_PASSWORD)
+  /// to the input type. It has no effect on iOS, web, or desktop platforms.
+  final bool? password;
 
   /// Optimize for textual information.
   ///
@@ -252,7 +264,12 @@ class TextInputType {
 
   /// Returns a representation of this object as a JSON object.
   Map<String, dynamic> toJson() {
-    return <String, dynamic>{'name': _name, 'signed': signed, 'decimal': decimal};
+    return <String, dynamic>{
+      'name': _name,
+      'signed': signed,
+      'decimal': decimal,
+      'password': password,
+    };
   }
 
   @override
@@ -260,7 +277,8 @@ class TextInputType {
     return '${objectRuntimeType(this, 'TextInputType')}('
         'name: $_name, '
         'signed: $signed, '
-        'decimal: $decimal)';
+        'decimal: $decimal, '
+        'password: $password)';
   }
 
   @override
@@ -268,11 +286,12 @@ class TextInputType {
     return other is TextInputType &&
         other.index == index &&
         other.signed == signed &&
-        other.decimal == decimal;
+        other.decimal == decimal &&
+        other.password == password;
   }
 
   @override
-  int get hashCode => Object.hash(index, signed, decimal);
+  int get hashCode => Object.hash(index, signed, decimal, password);
 }
 
 /// An action the user has requested the text input control to perform.
@@ -532,6 +551,7 @@ class TextInputConfiguration {
     this.enableDeltaModel = false,
     this.hintLocales = const <Locale>[],
     this.deviceKind = PointerDeviceKind.unknown,
+    this.enableInlinePrediction,
   }) : smartDashesType =
            smartDashesType ?? (obscureText ? SmartDashesType.disabled : SmartDashesType.enabled),
        smartQuotesType =
@@ -628,6 +648,14 @@ class TextInputConfiguration {
   /// [autocorrect], so that suggestions are only shown when [autocorrect] is
   /// true. On Android autocorrection and suggestion are controlled separately.
   ///
+  /// On Android, setting this to false can also limit which keyboard languages
+  /// the user can type in. Keyboards interpret the underlying
+  /// `TYPE_TEXT_FLAG_NO_SUGGESTIONS` flag differently: some, like Gboard,
+  /// disable keyboard languages that rely on suggestions to work, such as
+  /// Chinese, Korean, and Cantonese, so the user can't switch to them while
+  /// typing in the field. Consider leaving this true for fields where users may
+  /// need to type in those languages.
+  ///
   /// Defaults to true.
   ///
   /// See also:
@@ -703,6 +731,18 @@ class TextInputConfiguration {
   /// {@endtemplate}
   final List<Locale>? hintLocales;
 
+  /// {@template flutter.services.TextInputConfiguration.enableInlinePrediction}
+  /// Whether to enable inline predictive text.
+  ///
+  /// This feature is specific to iOS 17 and later. It has no effect on other
+  /// platforms.
+  ///
+  /// By default, this property is null, which means inline prediction is
+  /// disabled on iOS. Setting this flag overrides the platform behavior:
+  /// when true, inline prediction is enabled; when false, it is disabled.
+  /// {@endtemplate}
+  final bool? enableInlinePrediction;
+
   /// Creates a copy of this [TextInputConfiguration] with the given fields
   /// replaced with new values.
   TextInputConfiguration copyWith({
@@ -725,6 +765,7 @@ class TextInputConfiguration {
     bool? enableDeltaModel,
     List<Locale>? hintLocales,
     PointerDeviceKind? deviceKind,
+    bool? enableInlinePrediction,
   }) {
     return TextInputConfiguration(
       viewId: viewId ?? this.viewId,
@@ -747,6 +788,7 @@ class TextInputConfiguration {
       enableDeltaModel: enableDeltaModel ?? this.enableDeltaModel,
       hintLocales: hintLocales ?? this.hintLocales,
       deviceKind: deviceKind ?? this.deviceKind,
+      enableInlinePrediction: enableInlinePrediction ?? this.enableInlinePrediction,
     );
   }
 
@@ -800,6 +842,7 @@ class TextInputConfiguration {
       'autofill': ?autofill,
       'enableDeltaModel': enableDeltaModel,
       'hintLocales': hintLocales?.map((Locale locale) => locale.toLanguageTag()).toList(),
+      'enableInlinePrediction': enableInlinePrediction,
     };
   }
 
@@ -829,7 +872,8 @@ class TextInputConfiguration {
         other.enableIMEPersonalizedLearning == enableIMEPersonalizedLearning &&
         listEquals(other.allowedMimeTypes, allowedMimeTypes) &&
         other.enableDeltaModel == enableDeltaModel &&
-        other.hintLocales == hintLocales;
+        other.hintLocales == hintLocales &&
+        other.enableInlinePrediction == enableInlinePrediction;
   }
 
   @override
@@ -853,6 +897,7 @@ class TextInputConfiguration {
       Object.hashAll(allowedMimeTypes),
       enableDeltaModel,
       hintLocales,
+      enableInlinePrediction,
     );
   }
 
@@ -877,6 +922,7 @@ class TextInputConfiguration {
       'allowedMimeTypes: $allowedMimeTypes',
       'enableDeltaModel: $enableDeltaModel',
       if (hintLocales != null) 'hintLocales: $hintLocales',
+      if (enableInlinePrediction != null) 'enableInlinePrediction: $enableInlinePrediction',
     ];
     return 'TextInputConfiguration(${description.join(', ')})';
   }
@@ -1019,6 +1065,10 @@ class TextEditingValue {
   /// iOS, the default software keyboards do not have a dedicated view to show
   /// the unfinished Latin sequence, so it's displayed directly in the text
   /// field, inside of a composing region.
+  ///
+  /// On iOS 17 and later, the composing region can also be used
+  /// to display inline text predictions. The user can accept the
+  /// predicted text by tapping the Space bar.
   ///
   /// The composing region should typically only be changed by the IME, or the
   /// user via interacting with the IME.
@@ -1375,6 +1425,14 @@ mixin TextInputClient {
   /// This method will only be called on iOS.
   void showAutocorrectionPromptRect(int start, int end);
 
+  /// Notifies the client that the platform moved focus back to this input.
+  ///
+  /// This is necessary to support autofill on some browsers (e.g. iOS Safari) that blur the text
+  /// field and refocus it before autofilling.
+  ///
+  /// Returns true if the client acquired focus, false otherwise.
+  bool onFocusReceived() => false;
+
   /// Platform notified framework of closed connection.
   ///
   /// [TextInputClient] should cleanup its connection and finalize editing.
@@ -1524,6 +1582,114 @@ mixin DeltaTextInputClient implements TextInputClient {
   void updateEditingValueWithDeltas(List<TextEditingDelta> textEditingDeltas);
 }
 
+/// Text styling information for the current input client.
+///
+/// See also:
+///
+///  * [TextInputConnection.updateStyle], which uses this class to send style
+///    information to the platform.
+///  * [TextInputControl.updateStyle], which receives this style information
+///    in custom text input controls.
+@immutable
+final class TextInputStyle with Diagnosticable {
+  /// Creates text styling information for the current input client.
+  const TextInputStyle({
+    this.fontFamily,
+    this.fontSize,
+    this.fontWeight,
+    required this.textDirection,
+    required this.textAlign,
+    this.letterSpacing,
+    this.wordSpacing,
+    this.lineHeight,
+  });
+
+  /// The name of the font to use when painting the text (e.g., Roboto).
+  final String? fontFamily;
+
+  /// The size of fonts (in logical pixels) to use when painting the text.
+  final double? fontSize;
+
+  /// The typeface thickness to use when painting the text (e.g., bold).
+  final FontWeight? fontWeight;
+
+  /// The directionality of the text.
+  final TextDirection textDirection;
+
+  /// How the text should be aligned horizontally.
+  final TextAlign textAlign;
+
+  /// The amount of space (in logical pixels) to add between each letter.
+  final double? letterSpacing;
+
+  /// The amount of space (in logical pixels) to add at each sequence of
+  /// white-space (i.e. between each word).
+  final double? wordSpacing;
+
+  /// The line height in logical pixels.
+  final double? lineHeight;
+
+  @override
+  bool operator ==(Object other) {
+    if (identical(this, other)) {
+      return true;
+    }
+    if (other.runtimeType != runtimeType) {
+      return false;
+    }
+    return other is TextInputStyle &&
+        other.fontFamily == fontFamily &&
+        other.fontSize == fontSize &&
+        other.fontWeight == fontWeight &&
+        other.textDirection == textDirection &&
+        other.textAlign == textAlign &&
+        other.letterSpacing == letterSpacing &&
+        other.wordSpacing == wordSpacing &&
+        other.lineHeight == lineHeight;
+  }
+
+  @override
+  int get hashCode {
+    return Object.hash(
+      fontFamily,
+      fontSize,
+      fontWeight,
+      textDirection,
+      textAlign,
+      letterSpacing,
+      wordSpacing,
+      lineHeight,
+    );
+  }
+
+  /// Returns a representation of this object as a JSON object.
+  Map<String, dynamic> toJson() {
+    return <String, dynamic>{
+      'fontFamily': fontFamily,
+      'fontSize': fontSize,
+      'fontWeightIndex': fontWeight?.index,
+      'textAlignIndex': textAlign.index,
+      'textDirectionIndex': textDirection.index,
+      'letterSpacing': letterSpacing,
+      'wordSpacing': wordSpacing,
+      'lineHeight': lineHeight,
+    };
+  }
+
+  @override
+  void debugFillProperties(DiagnosticPropertiesBuilder properties) {
+    super.debugFillProperties(properties);
+    properties.add(StringProperty('fontFamily', fontFamily, defaultValue: null));
+    properties.add(DoubleProperty('fontSize', fontSize, defaultValue: null));
+    properties.add(DiagnosticsProperty<FontWeight>('fontWeight', fontWeight, defaultValue: null));
+    properties.add(EnumProperty<TextDirection>('textDirection', textDirection));
+    properties.add(EnumProperty<TextAlign>('textAlign', textAlign));
+    properties.add(DoubleProperty('letterSpacing', letterSpacing, defaultValue: null));
+    properties.add(DoubleProperty('wordSpacing', wordSpacing, defaultValue: null));
+    properties.add(DoubleProperty('lineHeight', lineHeight, defaultValue: null));
+  }
+}
+
 /// An interface for interacting with a text input control.
 ///
 /// See also:
@@ -1661,6 +1827,10 @@ class TextInputConnection {
   /// This information is used by the Flutter Web Engine to change the style
   /// of the hidden native input's content. Hence, the content size will match
   /// to the size of the editable widget's content.
+  @Deprecated(
+    'Use updateStyle instead. '
+    'This feature was deprecated after v3.41.0-0.0.pre.',
+  )
   void setStyle({
     required String? fontFamily,
     required double? fontSize,
@@ -1668,15 +1838,25 @@ class TextInputConnection {
     required TextDirection textDirection,
     required TextAlign textAlign,
   }) {
-    assert(attached);
-
-    TextInput._instance._setStyle(
-      fontFamily: fontFamily,
-      fontSize: fontSize,
-      fontWeight: fontWeight,
-      textDirection: textDirection,
-      textAlign: textAlign,
+    updateStyle(
+      TextInputStyle(
+        fontFamily: fontFamily,
+        fontSize: fontSize,
+        fontWeight: fontWeight,
+        textDirection: textDirection,
+        textAlign: textAlign,
+      ),
     );
+  }
+
+  /// Send text styling information.
+  ///
+  /// This information is used by the Flutter Web Engine to change the style
+  /// of the hidden native input's content. Hence, the content size will match
+  /// to the size of the editable widget's content.
+  void updateStyle(TextInputStyle style) {
+    assert(attached);
+    TextInput._instance._updateStyle(style);
   }
 
   /// Stop interacting with the text input control.
@@ -1744,6 +1924,23 @@ RawFloatingCursorPoint _toTextPoint(FloatingCursorDragState state, Map<String, d
       ? Offset((encoded['X'] as num).toDouble(), (encoded['Y'] as num).toDouble())
       : Offset.zero;
   return RawFloatingCursorPoint(offset: offset, state: state);
+}
+
+void _reportError(
+  Object exception,
+  StackTrace stack,
+  String context, [
+  InformationCollector? informationCollector,
+]) {
+  FlutterError.reportError(
+    FlutterErrorDetails(
+      exception: exception,
+      stack: stack,
+      library: 'services library',
+      context: ErrorDescription(context),
+      informationCollector: informationCollector,
+    ),
+  );
 }
 
 /// An low-level interface to the system's text input control.
@@ -1934,6 +2131,7 @@ class TextInput {
     assert(_debugEnsureInputActionWorksOnPlatform(configuration.inputAction));
     _currentConnection = connection;
     _currentConfiguration = configuration;
+    _lastConnection = connection;
     _setClient(connection._client, configuration);
   }
 
@@ -1963,6 +2161,7 @@ class TextInput {
 
   TextInputConnection? _currentConnection;
   late TextInputConfiguration _currentConfiguration;
+  TextInputConnection? _lastConnection;
 
   final Map<String, ScribbleClient> _scribbleClients = <String, ScribbleClient>{};
   bool _scribbleInProgress = false;
@@ -1978,20 +2177,13 @@ class TextInput {
     try {
       return await _handleTextInputInvocation(call);
     } catch (exception, stack) {
-      FlutterError.reportError(
-        FlutterErrorDetails(
-          exception: exception,
-          stack: stack,
-          library: 'services library',
-          context: ErrorDescription('during method call ${call.method}'),
-          informationCollector: () => <DiagnosticsNode>[
-            DiagnosticsProperty<MethodCall>(
-              'call',
-              call,
-              style: DiagnosticsTreeStyle.errorProperty,
-            ),
-          ],
-        ),
+      _reportError(
+        exception,
+        stack,
+        'during method call ${call.method}',
+        () => <DiagnosticsNode>[
+          DiagnosticsProperty<MethodCall>('call', call, style: DiagnosticsTreeStyle.errorProperty),
+        ],
       );
       rethrow;
     }
@@ -2034,6 +2226,13 @@ class TextInput {
       case 'TextInputClient.scribbleInteractionFinished':
         _scribbleInProgress = false;
         return;
+      case 'TextInputClient.onFocusReceived':
+        final args = methodCall.arguments as List<dynamic>;
+        final clientId = args[0] as int;
+        if (_lastConnection != null && _lastConnection!._id == clientId) {
+          return _lastConnection!._client.onFocusReceived();
+        }
+        return false;
     }
     if (_currentConnection == null) {
       return;
@@ -2225,21 +2424,9 @@ class TextInput {
     }
   }
 
-  void _setStyle({
-    required String? fontFamily,
-    required double? fontSize,
-    required FontWeight? fontWeight,
-    required TextDirection textDirection,
-    required TextAlign textAlign,
-  }) {
+  void _updateStyle(TextInputStyle style) {
     for (final TextInputControl control in _inputControls) {
-      control.setStyle(
-        fontFamily: fontFamily,
-        fontSize: fontSize,
-        fontWeight: fontWeight,
-        textDirection: textDirection,
-        textAlign: textAlign,
-      );
+      control.updateStyle(style);
     }
   }
 
@@ -2430,6 +2617,10 @@ mixin TextInputControl {
   ///
   /// This method is called on the when the attached input client's text style
   /// changes.
+  @Deprecated(
+    'Use updateStyle instead. '
+    'This feature was deprecated after v3.41.0-0.0.pre.',
+  )
   void setStyle({
     required String? fontFamily,
     required double? fontSize,
@@ -2437,6 +2628,12 @@ mixin TextInputControl {
     required TextDirection textDirection,
     required TextAlign textAlign,
   }) {}
+
+  /// Informs the text input control about text style changes.
+  ///
+  /// This method is called on the when the attached input client's text style
+  /// changes.
+  void updateStyle(TextInputStyle style) {}
 
   /// Requests autofill from the text input control.
   ///
@@ -2478,81 +2675,141 @@ class _PlatformTextInputControl with TextInputControl {
 
   @override
   void attach(TextInputClient client, TextInputConfiguration configuration) {
-    _channel.invokeMethod<void>('TextInput.setClient', <Object>[
-      TextInput._instance._currentConnection!._id,
-      _configurationToJson(configuration),
-    ]);
+    _channel
+        .invokeMethod<void>('TextInput.setClient', <Object>[
+          TextInput._instance._currentConnection!._id,
+          _configurationToJson(configuration),
+        ])
+        .then(
+          (void _) {},
+          onError: (Object error, StackTrace stack) =>
+              _reportError(error, stack, 'while attaching the text input client'),
+        );
   }
 
   @override
   void detach(TextInputClient client) {
-    _channel.invokeMethod<void>('TextInput.clearClient');
+    _channel
+        .invokeMethod<void>('TextInput.clearClient')
+        .then(
+          (void _) {},
+          onError: (Object error, StackTrace stack) =>
+              _reportError(error, stack, 'while detaching the text input client'),
+        );
   }
 
   @override
   void updateConfig(TextInputConfiguration configuration) {
-    _channel.invokeMethod<void>('TextInput.updateConfig', _configurationToJson(configuration));
+    _channel
+        .invokeMethod<void>('TextInput.updateConfig', _configurationToJson(configuration))
+        .then(
+          (void _) {},
+          onError: (Object error, StackTrace stack) =>
+              _reportError(error, stack, 'while updating text input configuration'),
+        );
   }
 
   @override
   void setEditingState(TextEditingValue value) {
-    _channel.invokeMethod<void>('TextInput.setEditingState', value.toJSON());
+    _channel
+        .invokeMethod<void>('TextInput.setEditingState', value.toJSON())
+        .then(
+          (void _) {},
+          onError: (Object error, StackTrace stack) =>
+              _reportError(error, stack, 'while setting text input editing state'),
+        );
   }
 
   @override
   void show() {
-    _channel.invokeMethod<void>('TextInput.show');
+    _channel
+        .invokeMethod<void>('TextInput.show')
+        .then(
+          (void _) {},
+          onError: (Object error, StackTrace stack) =>
+              _reportError(error, stack, 'while showing the text input client'),
+        );
   }
 
   @override
   void hide() {
-    _channel.invokeMethod<void>('TextInput.hide');
+    _channel
+        .invokeMethod<void>('TextInput.hide')
+        .then(
+          (void _) {},
+          onError: (Object error, StackTrace stack) =>
+              _reportError(error, stack, 'while hiding the text input client'),
+        );
   }
 
   @override
   void setEditableSizeAndTransform(Size editableBoxSize, Matrix4 transform) {
-    _channel.invokeMethod<void>('TextInput.setEditableSizeAndTransform', <String, dynamic>{
-      'width': editableBoxSize.width,
-      'height': editableBoxSize.height,
-      'transform': transform.storage,
-    });
+    _channel
+        .invokeMethod<void>('TextInput.setEditableSizeAndTransform', <String, dynamic>{
+          'width': editableBoxSize.width,
+          'height': editableBoxSize.height,
+          'transform': transform.storage,
+        })
+        .then(
+          (void _) {},
+          onError: (Object error, StackTrace stack) =>
+              _reportError(error, stack, 'while setting text input size and transform'),
+        );
   }
 
   @override
   void setComposingRect(Rect rect) {
-    _channel.invokeMethod<void>('TextInput.setMarkedTextRect', <String, dynamic>{
-      'width': rect.width,
-      'height': rect.height,
-      'x': rect.left,
-      'y': rect.top,
-    });
+    _channel
+        .invokeMethod<void>('TextInput.setMarkedTextRect', <String, dynamic>{
+          'width': rect.width,
+          'height': rect.height,
+          'x': rect.left,
+          'y': rect.top,
+        })
+        .then(
+          (void _) {},
+          onError: (Object error, StackTrace stack) =>
+              _reportError(error, stack, 'while setting text input composing rect'),
+        );
   }
 
   @override
   void setCaretRect(Rect rect) {
-    _channel.invokeMethod<void>('TextInput.setCaretRect', <String, dynamic>{
-      'width': rect.width,
-      'height': rect.height,
-      'x': rect.left,
-      'y': rect.top,
-    });
+    _channel
+        .invokeMethod<void>('TextInput.setCaretRect', <String, dynamic>{
+          'width': rect.width,
+          'height': rect.height,
+          'x': rect.left,
+          'y': rect.top,
+        })
+        .then(
+          (void _) {},
+          onError: (Object error, StackTrace stack) =>
+              _reportError(error, stack, 'while setting text input caret rect'),
+        );
   }
 
   @override
   void setSelectionRects(List<SelectionRect> selectionRects) {
-    _channel.invokeMethod<void>(
-      'TextInput.setSelectionRects',
-      selectionRects.map((SelectionRect rect) {
-        return <num>[
-          rect.bounds.left,
-          rect.bounds.top,
-          rect.bounds.width,
-          rect.bounds.height,
-          rect.position,
-          rect.direction.index,
-        ];
-      }).toList(),
-    );
+    _channel
+        .invokeMethod<void>(
+          'TextInput.setSelectionRects',
+          selectionRects.map((SelectionRect rect) {
+            return <num>[
+              rect.bounds.left,
+              rect.bounds.top,
+              rect.bounds.width,
+              rect.bounds.height,
+              rect.position,
+              rect.direction.index,
+            ];
+          }).toList(),
+        )
+        .then(
+          (void _) {},
+          onError: (Object error, StackTrace stack) =>
+              _reportError(error, stack, 'while setting text input selection rects'),
+        );
   }
 
   @override
@@ -2563,23 +2820,48 @@ class _PlatformTextInputControl with TextInputControl {
     required TextDirection textDirection,
     required TextAlign textAlign,
   }) {
-    _channel.invokeMethod<void>('TextInput.setStyle', <String, dynamic>{
-      'fontFamily': fontFamily,
-      'fontSize': fontSize,
-      'fontWeightIndex': fontWeight?.index,
-      'textAlignIndex': textAlign.index,
-      'textDirectionIndex': textDirection.index,
-    });
+    updateStyle(
+      TextInputStyle(
+        fontFamily: fontFamily,
+        fontSize: fontSize,
+        fontWeight: fontWeight,
+        textDirection: textDirection,
+        textAlign: textAlign,
+      ),
+    );
+  }
+
+  @override
+  void updateStyle(TextInputStyle style) {
+    _channel
+        .invokeMethod<void>('TextInput.setStyle', style.toJson())
+        .then(
+          (void _) {},
+          onError: (Object error, StackTrace stack) =>
+              _reportError(error, stack, 'while updating text input style'),
+        );
   }
 
   @override
   void requestAutofill() {
-    _channel.invokeMethod<void>('TextInput.requestAutofill');
+    _channel
+        .invokeMethod<void>('TextInput.requestAutofill')
+        .then(
+          (void _) {},
+          onError: (Object error, StackTrace stack) =>
+              _reportError(error, stack, 'while requesting autofill'),
+        );
   }
 
   @override
   void finishAutofillContext({bool shouldSave = true}) {
-    _channel.invokeMethod<void>('TextInput.finishAutofillContext', shouldSave);
+    _channel
+        .invokeMethod<void>('TextInput.finishAutofillContext', shouldSave)
+        .then(
+          (void _) {},
+          onError: (Object error, StackTrace stack) =>
+              _reportError(error, stack, 'while finishing autofill context'),
+        );
   }
 }
 

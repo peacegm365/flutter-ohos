@@ -35,6 +35,7 @@ bool get _isCupertino {
     case TargetPlatform.macOS:
       return true;
     case TargetPlatform.android:
+    case TargetPlatform.ohos:
     case TargetPlatform.fuchsia:
     case TargetPlatform.linux:
     case TargetPlatform.windows:
@@ -2509,6 +2510,7 @@ class _CupertinoMenuItemInteractionHandlerState
     switch (defaultTargetPlatform) {
       case TargetPlatform.iOS:
       case TargetPlatform.android:
+      case TargetPlatform.ohos:
         HapticFeedback.selectionClick();
       case TargetPlatform.fuchsia:
       case TargetPlatform.linux:

@@ -41,7 +41,7 @@ import 'routes.dart';
 import 'split_view_config.dart';
 import 'split_view_manager.dart';
 import 'ticker_provider.dart';
-import 'visibility.dart';
+import 'indexed_stack.dart';
 
 part 'split_view_navigator_policy.dart';
 
