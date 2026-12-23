@@ -2999,7 +2999,7 @@ abstract class MultiSelectableSelectionContainerDelegate extends SelectionContai
       }
       dispatchSelectionEventToChild(selectable, event);
     }
-    currentSelectionStartIndex = 0;
+    currentSelectionStartIndex = selectables.isEmpty ? -1 : 0;
     currentSelectionEndIndex = selectables.length - 1;
     return SelectionResult.none;
   }
@@ -3210,6 +3210,14 @@ abstract class MultiSelectableSelectionContainerDelegate extends SelectionContai
   /// Updates the selection edges.
   @protected
   SelectionResult handleSelectionEdgeUpdate(SelectionEdgeUpdateEvent event) {
+    // A child can unregister while an earlier event is still being dispatched.
+    // Discard detached edges before using either index with cached geometry.
+    if (currentSelectionStartIndex >= selectables.length) {
+      currentSelectionStartIndex = -1;
+    }
+    if (currentSelectionEndIndex >= selectables.length) {
+      currentSelectionEndIndex = -1;
+    }
     if (event.type == SelectionEventType.endEdgeUpdate) {
       return currentSelectionEndIndex == -1
           ? _initSelection(event, isEnd: true)
@@ -3306,15 +3314,20 @@ abstract class MultiSelectableSelectionContainerDelegate extends SelectionContai
     var newIndex = -1;
     var hasFoundEdgeIndex = false;
     SelectionResult? result;
+    final int childCount = selectables.length;
     bool? forward;
     // If we already have an opposite edge initialized, start our sweep from there
     // to ensure all items between the two edges are properly visited.
     final int oppositeEdgeIndex = isEnd ? currentSelectionStartIndex : currentSelectionEndIndex;
     int index = max(oppositeEdgeIndex, 0);
 
-    while (index >= 0 && index < selectables.length) {
+    while (index >= 0 && index < childCount) {
       final Selectable child = selectables[index];
       final SelectionResult childResult = dispatchSelectionEventToChild(child, event);
+      if (selectables.length != childCount) {
+        // Removal already scheduled a new edge update. Do not commit a stale index.
+        return selectables.isEmpty ? SelectionResult.none : SelectionResult.pending;
+      }
       switch (childResult) {
         case SelectionResult.next:
           if (forward == false) {
@@ -3418,8 +3431,13 @@ abstract class MultiSelectableSelectionContainerDelegate extends SelectionContai
     // 1. the selectable returns end, pending, none.
     // 2. the selectable returns previous when looking forward.
     // 2. the selectable returns next when looking backward.
-    while (newIndex < selectables.length && newIndex >= 0 && finalResult == null) {
+    final int childCount = selectables.length;
+    do {
       currentSelectableResult = dispatchSelectionEventToChild(selectables[newIndex], event);
+      if (selectables.length != childCount) {
+        // Let the scheduled update replay the edge against the remaining children.
+        return selectables.isEmpty ? SelectionResult.none : SelectionResult.pending;
+      }
       switch (currentSelectableResult) {
         case SelectionResult.end:
         case SelectionResult.pending:
@@ -3446,14 +3464,14 @@ abstract class MultiSelectableSelectionContainerDelegate extends SelectionContai
             newIndex -= 1;
           }
       }
-    }
+    } while (finalResult == null);
     if (isEnd) {
       currentSelectionEndIndex = newIndex;
     } else {
       currentSelectionStartIndex = newIndex;
     }
     _flushInactiveSelections();
-    return finalResult!;
+    return finalResult;
   }
 }
 

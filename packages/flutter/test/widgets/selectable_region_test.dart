@@ -55,6 +55,38 @@ void main() {
   }
 
   group('SelectableRegion', () {
+    testWidgets('replays an edge after its child unregisters during dispatch', (
+      WidgetTester tester,
+    ) async {
+      final delegate = StaticSelectionContainerDelegate();
+      addTearDown(delegate.dispose);
+      final key = UniqueKey();
+      await tester.pumpWidget(
+        Directionality(
+          textDirection: TextDirection.ltr,
+          child: SelectionContainer(
+            delegate: delegate,
+            child: SelectAllWidget(key: key, child: const SizedBox.square(dimension: 20)),
+          ),
+        ),
+      );
+      final RenderSelectAll child = tester.renderObject<RenderSelectAll>(find.byKey(key));
+      delegate.dispatchSelectionEvent(const SelectAllSelectionEvent());
+      child.unregisterOnEnd = true;
+      final event = SelectionEdgeUpdateEvent.forEnd(
+        globalPosition: tester.getCenter(find.byKey(key)),
+      );
+      expect(delegate.dispatchSelectionEvent(event), SelectionResult.none);
+      await tester.pump();
+      expect(delegate.value.hasSelection, isFalse);
+      delegate.dispatchSelectionEvent(const SelectAllSelectionEvent());
+      expect(delegate.dispatchSelectionEvent(event), SelectionResult.none);
+      child.registrar = delegate;
+      await tester.pump();
+      expect(delegate.dispatchSelectionEvent(event), SelectionResult.end);
+      await tester.pumpWidget(const SizedBox());
+    });
+
     testWidgets('adjusts a hidden selection edge after the opposite child unregisters', (
       WidgetTester tester,
     ) async {
@@ -6716,8 +6748,15 @@ class RenderSelectAll extends RenderProxyBox with Selectable, SelectionRegistran
   @override
   void removeListener(VoidCallback listener) => listeners.remove(listener);
 
+  bool unregisterOnEnd = false;
+
   @override
   SelectionResult dispatchSelectionEvent(SelectionEvent event) {
+    if (unregisterOnEnd && event.type == SelectionEventType.endEdgeUpdate) {
+      unregisterOnEnd = false;
+      registrar = null;
+      return SelectionResult.next;
+    }
     value = SelectionGeometry(
       hasContent: true,
       status: SelectionStatus.uncollapsed,
